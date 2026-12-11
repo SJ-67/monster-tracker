@@ -87,7 +87,7 @@ let allShame = [];
 let allCustomFlavors = [];
 
 function listenToEntries() {
-  entriesRef.orderBy("timestamp", "desc").limit(500).onSnapshot(
+  entriesRef.orderBy("timestamp", "desc").onSnapshot(
     (snap) => {
       allEntries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       checkMissingDay();
@@ -816,8 +816,7 @@ function buildPersonTopFlavorsBlock(sourceEntries, person) {
 
   const byProduct = {};
   for (const e of theirs) {
-    const key = `${e.brand ? e.brand + " " : ""}${e.product}`;
-    byProduct[key] = (byProduct[key] || 0) + 1;
+    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
   }
   const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const title = person === myName() ? "⭐ Deine Top-Sorten" : `⭐ Top-Sorten: ${escapeHtml(person)}`;
@@ -838,8 +837,7 @@ function buildGlobalTopFlavorsBlock(sourceEntries) {
 
   const byProduct = {};
   for (const e of sourceEntries) {
-    const key = `${e.brand ? e.brand + " " : ""}${e.product}`;
-    byProduct[key] = (byProduct[key] || 0) + 1;
+    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
   }
   const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
