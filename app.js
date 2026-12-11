@@ -481,7 +481,7 @@ function openConfirmSheet(category, item) {
   confirmIcon.innerHTML = item.imageUrl
     ? `<img src="${item.imageUrl}" alt="" class="confirm-img">`
     : item.icon || "⚡";
-  confirmProductInput.value = item.custom ? "" : `${item.brand} ${item.product}`;
+  confirmProductInput.value = item.custom ? "" : (item.product ? `${item.brand} ${item.product}` : item.brand);
   confirmProductInput.disabled = false;
   barcodeInfo.textContent = "";
 
