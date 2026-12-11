@@ -1,11 +1,10 @@
 // ---------- Gruppe (Freunde teilen sich einen Link mit ?group=xyz) ----------
+// Ohne ?group= landen alle in derselben festen Gruppe, damit der normale Link
+// und die installierte Homescreen-App (verliert auf iOS die URL-Parameter)
+// immer bei allen in der gleichen Gruppe landen.
+const DEFAULT_GROUP = "main";
 const params = new URLSearchParams(location.search);
-let groupId = params.get("group");
-if (!groupId) {
-  groupId = Math.random().toString(36).slice(2, 8);
-  params.set("group", groupId);
-  history.replaceState(null, "", "?" + params.toString());
-}
+const groupId = params.get("group") || DEFAULT_GROUP;
 document.getElementById("groupBadge").textContent = "Gruppe: " + groupId;
 document.getElementById("shareLink").value = location.href;
 
