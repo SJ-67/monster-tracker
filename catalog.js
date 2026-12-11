@@ -1,0 +1,114 @@
+// Vordefinierte Sorten zum schnellen Antippen.
+// Bei Monster: eigene, vom Nutzer geschickte Dosenfotos unter assets/cans/
+// (einheitlicher Produktfoto-Stil statt der uneinheitlichen Open-Food-Facts-
+// Crowd-Fotos, die vorher getestet und wieder verworfen wurden). Schlägt ein
+// Bild mal fehl, fällt die Kachel automatisch auf Icon/Farbe zurück (siehe
+// buildTile in app.js). Noch nicht alle Sorten haben ein Foto -> die ohne
+// imageUrl nutzen weiterhin nur Icon/Farbe. Andere Marken (Kong Strong etc.)
+// haben noch gar keine Fotos.
+//
+// Koffein-Werte: per Websuche gegen echte Produktseiten (REWE, Aldi Süd,
+// Open Food Facts, Verbraucherzentrale) geprüft, Stand 2026-12. Monster,
+// Kong Strong, Booster, Flying Power und Bullit landen bei 32mg/100ml
+// (gesetzlicher Höchstwert, den die meisten Energy-Drinks ausreizen).
+// Rockstar wird auf mehreren Händlerseiten konsistent mit 31mg/100ml
+// deklariert. Für Black Cat fand sich keine exakte Dosen-Angabe, 32mg/100ml
+// ist hier die Schätzung nach Kategorie-Durchschnitt. Kleinere Abweichungen
+// zwischen Sorten/Chargen sind normal und für die Zwecke hier egal.
+//
+// defaultVolumeMl = wird ohne Auswahl direkt verwendet.
+// volumeOptions   = stattdessen Chips zur Auswahl (wenn Größe nicht feststeht).
+
+const CATALOG = {
+  energy: [
+    {
+      brand: "Monster",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 500,
+      flavors: [
+        { product: "Ultra Zero", icon: "🔵", color: "#2b6fd1", imageUrl: "assets/cans/ultra-zero.png" },
+        { product: "Ultra Paradise", icon: "🌴", color: "#1aa8a0", imageUrl: "assets/cans/ultra-paradise.png" },
+        { product: "Ultra Watermelon", icon: "🍉", color: "#e24b6b", imageUrl: "assets/cans/ultra-watermelon.png" },
+        { product: "Ultra Fiesta", icon: "🎉", color: "#e0a400", imageUrl: "assets/cans/ultra-fiesta.png" },
+        { product: "Ultra Peachy Keen", icon: "🍑", color: "#f0956f", imageUrl: "assets/cans/ultra-peachy-keen.png" },
+        { product: "Ultra Rosá", icon: "🌸", color: "#e87fb0", imageUrl: "assets/cans/ultra-rosa.png" },
+        { product: "Ultra Violet", icon: "🟣", color: "#8a4fd1" },
+        { product: "Ultra Gold", icon: "🟡", color: "#d4af00", imageUrl: "assets/cans/ultra-gold.png" },
+        { product: "Ultra Strawberry Dreams", icon: "🍓", color: "#e85d75", imageUrl: "assets/cans/ultra-strawberry-dreams.png" },
+        { product: "Fantasy Ruby Red", icon: "💎", color: "#9b1b30", imageUrl: "assets/cans/fantasy-ruby-red.png" },
+        { product: "Lando Norris Zero Sugar (Yuzu Melon)", icon: "🏎️", color: "#d4af37", imageUrl: "assets/cans/lando-norris.png" },
+        { product: "Lewis Hamilton Zero Sugar (Peach Nectarine)", icon: "🏎️", color: "#00d2be", imageUrl: "assets/cans/top-speed.png" },
+        { product: "VR46 Zero Sugar", icon: "🏍️", color: "#f2c230", imageUrl: "assets/cans/vr46.png" },
+        { product: null, icon: "⚡", color: "#444", custom: true },
+      ],
+    },
+    {
+      // Unsicher ob's wirklich 0,3l gibt -> bewusst mit Auswahl statt festem Default.
+      brand: "Kong Strong",
+      caffeinePer100ml: 32,
+      volumeOptions: [250, 300, 500],
+      flavors: [
+        { product: "Original", icon: "🦍", color: "#6b4f2a" },
+        { product: null, icon: "🦍", color: "#444", custom: true },
+      ],
+    },
+    {
+      brand: "Booster",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 250,
+      flavors: [{ product: null, icon: "🚀", color: "#444", custom: true }],
+    },
+    {
+      brand: "Rockstar",
+      caffeinePer100ml: 31,
+      defaultVolumeMl: 500,
+      flavors: [{ product: null, icon: "🤘", color: "#444", custom: true }],
+    },
+    {
+      brand: "Black Cat",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 500,
+      flavors: [{ product: null, icon: "🐈‍⬛", color: "#444", custom: true }],
+    },
+    {
+      brand: "Flying Power",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 250,
+      flavors: [{ product: null, icon: "🛫", color: "#444", custom: true }],
+    },
+    {
+      brand: "Bullit",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 250,
+      flavors: [{ product: null, icon: "🐂", color: "#444", custom: true }],
+    },
+  ],
+  // Koffein schwankt bei Kaffee stark je nach Bohne/Zubereitung, es gibt keinen
+  // Fixwert. Per Websuche (Deutscher Kaffeeverband, test.de, FITBOOK, 2026-12)
+  // grobe Mittelwerte genommen: Filterkaffee 60-130mg/Tasse -> 90mg Mitte.
+  // Espresso 35-100mg -> 63mg (häufig zitierter Wert). Cappuccino/Latte
+  // Macchiato basieren auf einem Espresso-Shot + Milch (Milch verdünnt nur,
+  // ändert die Koffein-Gesamtmenge nicht) -> ca. 60mg. Passt für den groben
+  // Überblick hier locker.
+  coffee: [
+    { brand: "Kaffee", product: "Filterkaffee", icon: "☕", color: "#6f4e37", caffeineMg: 90 },
+    { brand: "Kaffee", product: "Espresso", icon: "☕", color: "#4b2e1e", caffeineMg: 63 },
+    { brand: "Kaffee", product: "Latte Macchiato", icon: "☕", color: "#c9a27a", caffeineMg: 60 },
+    { brand: "Kaffee", product: "Cappuccino", icon: "☕", color: "#a97450", caffeineMg: 60 },
+    { brand: "Sonstige", product: null, icon: "☕", color: "#444", custom: true, caffeineMg: 60 },
+  ],
+  beer: [
+    { brand: "Bier", product: "Pils", icon: "🍺", color: "#d7a33c" },
+    { brand: "Bier", product: "Weizen", icon: "🍺", color: "#e8c468" },
+    { brand: "Bier", product: "Helles", icon: "🍺", color: "#e0b84c" },
+    { brand: "Bier", product: "Radler", icon: "🍺", color: "#c7d13a" },
+    { brand: "Sonstige", product: null, icon: "🍺", color: "#444", custom: true },
+  ],
+};
+
+// Fallback-Mengen, falls eine Marke keine eigenen volumeOptions/defaultVolumeMl hat.
+const VOLUME_OPTIONS = {
+  energy: [250, 330, 500],
+  beer: [250, 300, 330, 500],
+  coffee: [150, 200, 300],
+};

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Monster">
+<title>Monster Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <h1>⚡ Tracker</h1>
+  <div class="topbar-right">
+    <button id="soundToggle" class="group-badge sound-toggle" type="button">🔊</button>
+    <div id="groupBadge" class="group-badge"></div>
+  </div>
+</header>
+
+<main>
+
+  <section id="setupCard" class="card">
+    <label class="field">
+      <span>Dein Name</span>
+      <input type="text" id="nameInput" placeholder="z.B. Szymon" autocomplete="off">
+    </label>
+    <button id="saveNameBtn" class="btn primary">Speichern</button>
+    <p class="hint">Teile diesen Link mit deinen Freunden, damit ihr in der gleichen Gruppe trackt:</p>
+    <div class="share-row">
+      <input type="text" id="shareLink" readonly>
+      <button id="copyLinkBtn" class="btn">Kopieren</button>
+    </div>
+  </section>
+
+  <section id="statusBar" class="status-bar">Verbinde…</section>
+
+  <!-- ===== Fenster 1: Koffein (Energy + Kaffee) ===== -->
+  <section id="view-koffein" class="view card active">
+    <div class="view-header">
+      <h2>⚡ Koffein</h2>
+      <button class="btn scan-btn" data-scan-category="energy">📷 Scannen</button>
+    </div>
+    <div id="koffeinFavorites"></div>
+    <div id="energyBrands"></div>
+    <div id="energyCustomFlavors"></div>
+    <button type="button" id="addEnergyFlavorBtn" class="chip ghost">➕ Neue Energy-Sorte</button>
+    <h3 class="subhead">Kaffee</h3>
+    <div class="quickgrid" id="coffeeGrid"></div>
+    <div id="coffeeCustomFlavors"></div>
+    <button type="button" id="addCoffeeFlavorBtn" class="chip ghost">➕ Neue Kaffee-Sorte</button>
+  </section>
+
+  <!-- ===== Fenster 2: Bier ===== -->
+  <section id="view-bier" class="view card">
+    <div class="view-header">
+      <h2>🍺 Bier</h2>
+      <button class="btn scan-btn" data-scan-category="beer">📷 Scannen</button>
+    </div>
+    <div id="bierFavorites"></div>
+    <div class="quickgrid" id="beerGrid"></div>
+    <div id="beerCustomFlavors"></div>
+    <button type="button" id="addBeerFlavorBtn" class="chip ghost">➕ Neue Bier-Sorte</button>
+  </section>
+
+  <!-- ===== Fenster 3: Verlauf ===== -->
+  <section id="view-verlauf" class="view card">
+    <div class="view-header">
+      <h2>📜 Verlauf</h2>
+      <div class="chip-row" id="verlaufFilter">
+        <button type="button" class="chip selected" data-range="7">Letzte 7 Tage</button>
+        <button type="button" class="chip" data-range="all">Alles</button>
+      </div>
+    </div>
+    <div id="verlaufContent"></div>
+  </section>
+
+  <!-- ===== Fenster 4: Stats ===== -->
+  <section id="view-stats" class="view card">
+    <div class="view-header">
+      <h2>📊 Stats</h2>
+      <div class="chip-row" id="statsRangeFilter">
+        <button type="button" class="chip selected" data-range="year">Dieses Jahr</button>
+        <button type="button" class="chip" data-range="all">All-Time</button>
+      </div>
+    </div>
+    <button type="button" id="goToErfolgeBtn" class="chip ghost">🏆 Erfolge ansehen</button>
+    <div id="statsContent"></div>
+  </section>
+
+  <!-- ===== Fenster 5: Erfolge ===== -->
+  <section id="view-erfolge" class="view card">
+    <h2>🏆 Erfolge</h2>
+    <div id="achievementsGrid" class="achv-grid"></div>
+  </section>
+
+  <!-- Neue Sorte hinzufügen (teilt sich die ganze Gruppe) -->
+  <div id="addFlavorSheet" class="hidden sheet">
+    <h3 id="addFlavorTitle">Neue Sorte</h3>
+    <label class="field" id="newFlavorBrandWrap">
+      <span>Marke</span>
+      <input type="text" id="newFlavorBrand" placeholder="z.B. Monster">
+    </label>
+    <label class="field">
+      <span>Name</span>
+      <input type="text" id="newFlavorProduct" placeholder="z.B. Ultra Neon">
+    </label>
+    <label class="field" id="newFlavorCaffeineWrap">
+      <span id="newFlavorCaffeineLabel">Koffein pro 100ml (mg, optional)</span>
+      <input type="number" id="newFlavorCaffeine" placeholder="32">
+    </label>
+    <label class="field" id="newFlavorVolumeWrap">
+      <span>Standardmenge in ml (optional)</span>
+      <input type="number" id="newFlavorVolume" placeholder="500">
+    </label>
+    <div class="form-actions">
+      <button id="addFlavorSaveBtn" class="btn primary">Hinzufügen</button>
+      <button id="addFlavorCancelBtn" class="btn">Abbrechen</button>
+    </div>
+  </div>
+
+  <!-- Scanner (überlagert alles) -->
+  <div id="scannerWrap" class="hidden sheet">
+    <div id="scanner"></div>
+    <button id="cancelScanBtn" class="btn">Abbrechen</button>
+  </div>
+
+  <!-- Bestätigungs-Sheet für eine einzelne Eintragung -->
+  <div id="confirmSheet" class="hidden sheet">
+    <div class="confirm-icon" id="confirmIcon">⚡</div>
+    <label class="field">
+      <span>Produkt</span>
+      <input type="text" id="confirmProductInput" placeholder="Produktname">
+    </label>
+    <div id="confirmVolumeWrap" class="hidden">
+      <span class="field-label">Menge</span>
+      <div class="chip-row" id="volumeChips"></div>
+    </div>
+    <div id="barcodeInfo" class="hint"></div>
+    <div class="form-actions">
+      <button id="confirmAddBtn" class="btn primary">Eintragen</button>
+      <button id="confirmCancelBtn" class="btn">Abbrechen</button>
+    </div>
+  </div>
+
+</main>
+
+<nav class="bottomnav">
+  <button class="navbtn active" data-view="koffein">⚡<span>Koffein</span></button>
+  <button class="navbtn" data-view="bier">🍺<span>Bier</span></button>
+  <button class="navbtn" data-view="verlauf">📜<span>Verlauf</span></button>
+  <button class="navbtn" data-view="stats">📊<span>Stats</span></button>
+</nav>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="firebase-config.js"></script>
+<script src="catalog.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1342 @@
+// ---------- Gruppe (Freunde teilen sich einen Link mit ?group=xyz) ----------
+const params = new URLSearchParams(location.search);
+let groupId = params.get("group");
+if (!groupId) {
+  groupId = Math.random().toString(36).slice(2, 8);
+  params.set("group", groupId);
+  history.replaceState(null, "", "?" + params.toString());
+}
+document.getElementById("groupBadge").textContent = "Gruppe: " + groupId;
+document.getElementById("shareLink").value = location.href;
+
+document.getElementById("copyLinkBtn").addEventListener("click", () => {
+  navigator.clipboard.writeText(location.href);
+  document.getElementById("copyLinkBtn").textContent = "Kopiert!";
+  setTimeout(() => (document.getElementById("copyLinkBtn").textContent = "Kopieren"), 1500);
+});
+
+// ---------- Name merken ----------
+const nameInput = document.getElementById("nameInput");
+const setupCard = document.getElementById("setupCard");
+nameInput.value = localStorage.getItem("mt_name") || "";
+document.getElementById("saveNameBtn").addEventListener("click", () => {
+  localStorage.setItem("mt_name", nameInput.value.trim());
+  setupCard.classList.toggle("hidden", !!nameInput.value.trim());
+});
+if (nameInput.value.trim()) setupCard.classList.add("hidden");
+
+function myName() {
+  return localStorage.getItem("mt_name") || "Anonym";
+}
+
+// ---------- Tab-Navigation (die "Fenster") ----------
+const views = ["koffein", "bier", "verlauf", "stats", "erfolge"];
+document.querySelectorAll(".navbtn").forEach((btn) => {
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+function switchView(name) {
+  for (const v of views) {
+    document.getElementById("view-" + v).classList.toggle("active", v === name);
+  }
+  document.querySelectorAll(".navbtn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === name);
+  });
+  if (name === "verlauf") renderVerlauf();
+  if (name === "stats") renderStats();
+  if (name === "erfolge") renderAchievements();
+}
+
+// ---------- Firebase ----------
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+// Letzten bekannten Stand lokal cachen, damit die App bei schlechtem/keinem
+// Netz nicht einfach hängen bleibt, sondern sofort die zuletzt gesehenen
+// Daten zeigt (fühlt sich eher wie eine native App an als wie eine Webseite,
+// die bei Netzproblemen einfach nichts mehr anzeigt).
+db.enablePersistence().catch(() => {
+  // Mehrere offene Tabs oder Browser ohne Unterstützung -> einfach ohne Offline-Cache weitermachen
+});
+const statusBar = document.getElementById("statusBar");
+
+auth.signInAnonymously().catch((err) => {
+  statusBar.textContent = "Fehler beim Verbinden: " + err.message;
+});
+
+auth.onAuthStateChanged((user) => {
+  if (user) {
+    statusBar.textContent = navigator.onLine ? "Verbunden ✓" : "Offline – zeige letzten Stand";
+    listenToEntries();
+  }
+});
+
+window.addEventListener("online", () => {
+  statusBar.textContent = "Verbunden ✓";
+});
+window.addEventListener("offline", () => {
+  statusBar.textContent = "Offline – zeige letzten Stand";
+});
+
+const entriesRef = db.collection("groups").doc(groupId).collection("entries");
+const productsRef = db.collection("groups").doc(groupId).collection("products");
+const shameRef = db.collection("groups").doc(groupId).collection("shame");
+const flavorsRef = db.collection("groups").doc(groupId).collection("flavors");
+
+let allEntries = [];
+let allShame = [];
+let allCustomFlavors = [];
+
+function listenToEntries() {
+  entriesRef.orderBy("timestamp", "desc").limit(500).onSnapshot(
+    (snap) => {
+      allEntries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      checkMissingDay();
+      renderVerlauf();
+      renderStats();
+      renderAchievements();
+    },
+    (err) => {
+      statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
+    }
+  );
+  shameRef.orderBy("timestamp", "desc").limit(200).onSnapshot((snap) => {
+    allShame = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderVerlauf();
+  });
+  flavorsRef.onSnapshot((snap) => {
+    allCustomFlavors = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderAllCatalog();
+  });
+}
+
+// Schämt dich in der App UND meldet es öffentlich im Verlauf, wenn gestern
+// nichts eingetragen wurde (aber nur, wenn es davor schon Tracking-Historie gab).
+// Eskaliert, je länger die Pause schon am Stück geht.
+function countConsecutiveMissedDays(mine) {
+  const daysWithEntry = new Set(mine.map((e) => e.timestamp.toDate().toDateString()));
+  const earliest = Math.min(...mine.map((e) => e.timestamp.toDate().getTime()));
+  let streak = 0;
+  const cursor = new Date();
+  cursor.setDate(cursor.getDate() - 1);
+  cursor.setHours(0, 0, 0, 0);
+  while (cursor.getTime() >= earliest) {
+    if (daysWithEntry.has(cursor.toDateString())) break;
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+function shameMessage(name, streak) {
+  if (streak >= 3) return `${name} ist jetzt offiziell ein Erz-Hurensohn (${streak} Tage am Stück nichts). Respekt für die Konstanz im Versagen.`;
+  if (streak === 2) return `${name} ist ein Hurensohn. Nicht mal Dome ist so eine Pussy.`;
+  return `${name} ist ein Hurensohn.`;
+}
+
+function checkMissingDay() {
+  const todayKey = "mt_shame_checked_" + new Date().toDateString();
+  if (localStorage.getItem(todayKey)) return;
+  localStorage.setItem(todayKey, "1");
+
+  const me = myName();
+  const mine = allEntries.filter((e) => e.person === me && e.timestamp);
+  if (!mine.length) return; // neu hier, keiner wird am ersten Tag geshamed
+
+  const streak = countConsecutiveMissedDays(mine);
+  if (streak < 1) return;
+
+  const yesterdayStr = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return d.toDateString();
+  })();
+
+  showShameToast(streak);
+  shameRef.doc(`${me}_${yesterdayStr}`.replace(/\s+/g, "_")).set({
+    person: me,
+    missedDate: yesterdayStr,
+    streak,
+    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+function showShameToast(streak) {
+  const toast = document.createElement("div");
+  toast.className = "achv-toast shame-toast";
+  toast.innerHTML = "🖕 " + escapeHtml(shameMessage("DU", streak));
+  document.body.appendChild(toast);
+  shakeScreen();
+  setTimeout(() => toast.remove(), 4800);
+}
+
+function escapeHtml(str) {
+  const d = document.createElement("div");
+  d.textContent = str ?? "";
+  return d.innerHTML;
+}
+
+// ---------- Favoriten ----------
+function favKey(item) {
+  return `${item.brand}::${item.product}`;
+}
+function getFavorites() {
+  return new Set(JSON.parse(localStorage.getItem("mt_favorites") || "[]"));
+}
+function toggleFavorite(key) {
+  const favs = getFavorites();
+  if (favs.has(key)) favs.delete(key);
+  else favs.add(key);
+  localStorage.setItem("mt_favorites", JSON.stringify([...favs]));
+  renderAllCatalog();
+}
+
+// ---------- Quick-Pick Kacheln rendern ----------
+function buildTile(item, category) {
+  const tile = document.createElement("button");
+  tile.className = "quicktile";
+  tile.style.setProperty("--tile-color", item.color || "#333");
+  const label = item.custom ? `Eigene Sorte (${item.brand})` : (item.product || item.brand);
+  const iconHtml = item.imageUrl
+    ? `<img class="quicktile-img" src="${item.imageUrl}" alt="" onerror="this.outerHTML='<div class=&quot;quicktile-icon&quot;>${item.icon}</div>'">`
+    : `<div class="quicktile-icon">${item.icon}</div>`;
+  tile.innerHTML = `${iconHtml}<div class="quicktile-label">${escapeHtml(label)}</div>`;
+  if (!item.custom) {
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "fav-star";
+    const key = favKey(item);
+    star.textContent = getFavorites().has(key) ? "⭐" : "☆";
+    star.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      toggleFavorite(key);
+    });
+    tile.appendChild(star);
+  }
+  tile.addEventListener("click", () => openConfirmSheet(category, item));
+  return tile;
+}
+
+function renderGrid(gridEl, items, category) {
+  gridEl.innerHTML = "";
+  for (const item of items) {
+    gridEl.appendChild(buildTile(item, category));
+  }
+}
+
+// Energy-Marken: jede Marke bekommt ihre eigene Unterüberschrift + Kachelreihe.
+function renderBrandSections(containerEl, brandGroups, category) {
+  containerEl.innerHTML = "";
+  for (const group of brandGroups) {
+    const heading = document.createElement("h3");
+    heading.className = "subhead";
+    heading.textContent = group.brand;
+    containerEl.appendChild(heading);
+
+    const grid = document.createElement("div");
+    grid.className = "quickgrid";
+    containerEl.appendChild(grid);
+    renderGrid(
+      grid,
+      group.flavors.map((f) => ({
+        ...f,
+        brand: group.brand,
+        caffeinePer100ml: group.caffeinePer100ml,
+        defaultVolumeMl: group.defaultVolumeMl,
+        volumeOptions: group.volumeOptions,
+      })),
+      category
+    );
+  }
+}
+
+function flatEnergyItems() {
+  return CATALOG.energy.flatMap((group) =>
+    group.flavors
+      .filter((f) => !f.custom)
+      .map((f) => ({
+        ...f,
+        brand: group.brand,
+        caffeinePer100ml: group.caffeinePer100ml,
+        defaultVolumeMl: group.defaultVolumeMl,
+        volumeOptions: group.volumeOptions,
+      }))
+  );
+}
+
+function renderFavoritesSection(containerEl, categories) {
+  const favs = getFavorites();
+  const pool = [];
+  if (categories.includes("energy")) for (const it of flatEnergyItems()) pool.push({ item: it, category: "energy" });
+  if (categories.includes("coffee")) for (const it of CATALOG.coffee.filter((f) => !f.custom)) pool.push({ item: it, category: "coffee" });
+  if (categories.includes("beer")) for (const it of CATALOG.beer.filter((f) => !f.custom)) pool.push({ item: it, category: "beer" });
+  const favItems = pool.filter(({ item }) => favs.has(favKey(item)));
+
+  containerEl.innerHTML = "";
+  if (!favItems.length) return;
+  const heading = document.createElement("h3");
+  heading.className = "subhead";
+  heading.textContent = "⭐ Favoriten";
+  containerEl.appendChild(heading);
+  const grid = document.createElement("div");
+  grid.className = "quickgrid";
+  containerEl.appendChild(grid);
+  for (const { item, category } of favItems) grid.appendChild(buildTile(item, category));
+}
+
+// Von der Gruppe selbst hinzugefügte Sorten (Firestore "flavors") -> eigene
+// Sektion pro Kategorie, damit sie nicht mit den vordefinierten CATALOG-Sorten
+// vermischt werden müssen.
+function renderCustomFlavorsSection(containerEl, category) {
+  const items = allCustomFlavors.filter((f) => f.category === category);
+  containerEl.innerHTML = "";
+  if (!items.length) return;
+  const heading = document.createElement("h3");
+  heading.className = "subhead";
+  heading.textContent = "➕ Eigene Sorten (Gruppe)";
+  containerEl.appendChild(heading);
+  const grid = document.createElement("div");
+  grid.className = "quickgrid";
+  containerEl.appendChild(grid);
+  renderGrid(grid, items, category);
+}
+
+function renderAllCatalog() {
+  renderFavoritesSection(document.getElementById("koffeinFavorites"), ["energy", "coffee"]);
+  renderBrandSections(document.getElementById("energyBrands"), CATALOG.energy, "energy");
+  renderCustomFlavorsSection(document.getElementById("energyCustomFlavors"), "energy");
+  renderGrid(document.getElementById("coffeeGrid"), CATALOG.coffee, "coffee");
+  renderCustomFlavorsSection(document.getElementById("coffeeCustomFlavors"), "coffee");
+  renderFavoritesSection(document.getElementById("bierFavorites"), ["beer"]);
+  renderGrid(document.getElementById("beerGrid"), CATALOG.beer, "beer");
+  renderCustomFlavorsSection(document.getElementById("beerCustomFlavors"), "beer");
+}
+renderAllCatalog();
+
+// ---------- Neue Sorte hinzufügen (für die ganze Gruppe) ----------
+const addFlavorSheet = document.getElementById("addFlavorSheet");
+const addFlavorTitle = document.getElementById("addFlavorTitle");
+const newFlavorBrandWrap = document.getElementById("newFlavorBrandWrap");
+const newFlavorBrand = document.getElementById("newFlavorBrand");
+const newFlavorProduct = document.getElementById("newFlavorProduct");
+const newFlavorCaffeineWrap = document.getElementById("newFlavorCaffeineWrap");
+const newFlavorCaffeineLabel = document.getElementById("newFlavorCaffeineLabel");
+const newFlavorCaffeine = document.getElementById("newFlavorCaffeine");
+const newFlavorVolumeWrap = document.getElementById("newFlavorVolumeWrap");
+const newFlavorVolume = document.getElementById("newFlavorVolume");
+
+let addFlavorCategory = "energy";
+
+function openAddFlavorSheet(category) {
+  addFlavorCategory = category;
+  newFlavorBrand.value = "";
+  newFlavorProduct.value = "";
+  newFlavorCaffeine.value = "";
+  newFlavorVolume.value = "";
+
+  if (category === "energy") {
+    addFlavorTitle.textContent = "Neue Energy-Sorte";
+    newFlavorBrandWrap.classList.remove("hidden");
+    newFlavorCaffeineWrap.classList.remove("hidden");
+    newFlavorCaffeineLabel.textContent = "Koffein pro 100ml (mg, optional)";
+    newFlavorVolumeWrap.classList.remove("hidden");
+  } else if (category === "coffee") {
+    addFlavorTitle.textContent = "Neue Kaffee-Sorte";
+    newFlavorBrandWrap.classList.add("hidden");
+    newFlavorCaffeineWrap.classList.remove("hidden");
+    newFlavorCaffeineLabel.textContent = "Koffein gesamt pro Tasse (mg, optional)";
+    newFlavorVolumeWrap.classList.add("hidden");
+  } else {
+    addFlavorTitle.textContent = "Neue Bier-Sorte";
+    newFlavorBrandWrap.classList.add("hidden");
+    newFlavorCaffeineWrap.classList.add("hidden");
+    newFlavorVolumeWrap.classList.add("hidden");
+  }
+
+  addFlavorSheet.classList.remove("hidden");
+  newFlavorProduct.focus();
+}
+
+document.getElementById("addEnergyFlavorBtn").addEventListener("click", () => openAddFlavorSheet("energy"));
+document.getElementById("addCoffeeFlavorBtn").addEventListener("click", () => openAddFlavorSheet("coffee"));
+document.getElementById("addBeerFlavorBtn").addEventListener("click", () => openAddFlavorSheet("beer"));
+
+document.getElementById("addFlavorCancelBtn").addEventListener("click", () => {
+  addFlavorSheet.classList.add("hidden");
+});
+
+document.getElementById("addFlavorSaveBtn").addEventListener("click", () => {
+  const product = newFlavorProduct.value.trim();
+  if (!product) return;
+  const category = addFlavorCategory;
+
+  const doc = {
+    category,
+    product,
+    addedBy: myName(),
+    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+  };
+
+  if (category === "energy") {
+    doc.brand = newFlavorBrand.value.trim() || "Sonstige";
+    doc.icon = "⚡";
+    doc.color = "#444";
+    const caf = parseInt(newFlavorCaffeine.value, 10);
+    doc.caffeinePer100ml = Number.isFinite(caf) ? caf : 32;
+    const vol = parseInt(newFlavorVolume.value, 10);
+    doc.defaultVolumeMl = Number.isFinite(vol) ? vol : 500;
+  } else if (category === "coffee") {
+    doc.brand = "Kaffee";
+    doc.icon = "☕";
+    doc.color = "#6f4e37";
+    const caf = parseInt(newFlavorCaffeine.value, 10);
+    doc.caffeineMg = Number.isFinite(caf) ? caf : 60;
+  } else {
+    doc.brand = "Bier";
+    doc.icon = "🍺";
+    doc.color = "#d7a33c";
+  }
+
+  flavorsRef.add(doc);
+  addFlavorSheet.classList.add("hidden");
+});
+
+// ---------- Bestätigungs-Sheet (Produkt + Menge bestätigen) ----------
+const confirmSheet = document.getElementById("confirmSheet");
+const confirmIcon = document.getElementById("confirmIcon");
+const confirmProductInput = document.getElementById("confirmProductInput");
+const confirmVolumeWrap = document.getElementById("confirmVolumeWrap");
+const volumeChips = document.getElementById("volumeChips");
+const barcodeInfo = document.getElementById("barcodeInfo");
+
+let pending = null; // { category, brand, product, icon, volumeMl, caffeineMg, caffeinePer100ml, barcode, imageUrl }
+
+function formatVolume(ml) {
+  return (ml / 1000).toLocaleString("de-DE", { minimumFractionDigits: 2 }).replace(/0+$/, "").replace(/,$/, "") + "l";
+}
+
+function updateCaffeineFromVolume() {
+  if (pending && pending.caffeinePer100ml && pending.volumeMl) {
+    pending.caffeineMg = Math.round((pending.caffeinePer100ml * pending.volumeMl) / 100);
+  }
+}
+
+function renderVolumeChips(category, volumes) {
+  const list = volumes || VOLUME_OPTIONS[category];
+  confirmVolumeWrap.classList.remove("hidden");
+  volumeChips.innerHTML = "";
+  if (pending.volumeMl == null) pending.volumeMl = list[0];
+  list.forEach((ml) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (ml === pending.volumeMl ? " selected" : "");
+    chip.textContent = formatVolume(ml);
+    chip.addEventListener("click", () => {
+      volumeChips.querySelectorAll(".chip").forEach((c) => c.classList.remove("selected"));
+      chip.classList.add("selected");
+      pending.volumeMl = ml;
+      updateCaffeineFromVolume();
+    });
+    volumeChips.appendChild(chip);
+  });
+  updateCaffeineFromVolume();
+}
+
+// Marken mit fester Standardmenge brauchen keine Auswahl; "andere Menge" holt die Chips nachträglich ein.
+function setupVolumeUI(category, defaultVolumeMl, volumeOptions) {
+  if (defaultVolumeMl) {
+    pending.volumeMl = defaultVolumeMl;
+    updateCaffeineFromVolume();
+    confirmVolumeWrap.classList.remove("hidden");
+    volumeChips.innerHTML = `
+      <span class="fixed-volume">${formatVolume(defaultVolumeMl)} (Standard)</span>
+      <button type="button" class="chip ghost" id="changeVolumeBtn">andere Menge</button>
+    `;
+    document.getElementById("changeVolumeBtn").addEventListener("click", () => {
+      renderVolumeChips(category, volumeOptions);
+    });
+    return;
+  }
+  const volumes = volumeOptions || VOLUME_OPTIONS[category];
+  if (volumes) {
+    renderVolumeChips(category, volumes);
+  } else {
+    pending.volumeMl = null;
+    confirmVolumeWrap.classList.add("hidden");
+  }
+}
+
+function openConfirmSheet(category, item) {
+  pending = {
+    category,
+    brand: item.brand,
+    product: item.product,
+    icon: item.icon,
+    volumeMl: null,
+    caffeineMg: item.caffeineMg ?? null,
+    caffeinePer100ml: item.caffeinePer100ml ?? null,
+    barcode: null,
+    imageUrl: item.imageUrl || null,
+  };
+  confirmIcon.innerHTML = item.imageUrl
+    ? `<img src="${item.imageUrl}" alt="" class="confirm-img">`
+    : item.icon || "⚡";
+  confirmProductInput.value = item.custom ? "" : `${item.brand} ${item.product}`;
+  confirmProductInput.disabled = false;
+  barcodeInfo.textContent = "";
+
+  setupVolumeUI(category, item.defaultVolumeMl, item.volumeOptions);
+
+  confirmSheet.classList.remove("hidden");
+  if (item.custom) confirmProductInput.focus();
+}
+
+document.getElementById("confirmCancelBtn").addEventListener("click", () => {
+  confirmSheet.classList.add("hidden");
+  pending = null;
+});
+
+document.getElementById("confirmAddBtn").addEventListener("click", () => {
+  if (!pending) return;
+  const product = confirmProductInput.value.trim();
+  if (!product) return;
+  entriesRef.add({
+    person: myName(),
+    category: pending.category,
+    brand: pending.brand,
+    product,
+    volumeMl: pending.volumeMl,
+    caffeineMg: pending.caffeineMg ?? null,
+    barcode: pending.barcode,
+    imageUrl: pending.imageUrl,
+    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  if (pending.barcode) {
+    productsRef.doc(pending.barcode).set({
+      name: product,
+      imageUrl: pending.imageUrl || null,
+      caffeinePer100ml: pending.caffeinePer100ml || null,
+    });
+  }
+  playDing();
+  playHypeAudio(HYPE_AUDIO_FILES);
+  confirmSheet.classList.add("hidden");
+  pending = null;
+});
+
+// ---------- Barcode-Scanner ----------
+const scannerWrap = document.getElementById("scannerWrap");
+let html5QrCode = null;
+let scanCategory = "energy";
+
+document.querySelectorAll(".scan-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    scanCategory = btn.dataset.scanCategory;
+    startScanner();
+  });
+});
+document.getElementById("cancelScanBtn").addEventListener("click", stopScanner);
+
+function startScanner() {
+  scannerWrap.classList.remove("hidden");
+  html5QrCode = new Html5Qrcode("scanner");
+  const config = {
+    fps: 10,
+    qrbox: { width: 250, height: 150 },
+    formatsToSupport: [
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E,
+      Html5QrcodeSupportedFormats.CODE_128,
+    ],
+  };
+  html5QrCode
+    .start({ facingMode: "environment" }, config, onScanSuccess)
+    .catch((err) => {
+      statusBar.textContent = "Kamera-Fehler: " + err;
+      scannerWrap.classList.add("hidden");
+    });
+}
+
+function stopScanner() {
+  if (html5QrCode) {
+    html5QrCode.stop().catch(() => {});
+  }
+  scannerWrap.classList.add("hidden");
+}
+
+async function onScanSuccess(decodedText) {
+  stopScanner();
+  const { name, imageUrl, caffeinePer100ml } = await lookupProduct(decodedText);
+  pending = {
+    category: scanCategory,
+    brand: "",
+    product: name,
+    icon: scanCategory === "beer" ? "🍺" : "⚡",
+    volumeMl: null,
+    caffeineMg: null,
+    caffeinePer100ml: caffeinePer100ml || null,
+    barcode: decodedText,
+    imageUrl: imageUrl || null,
+  };
+  confirmIcon.innerHTML = imageUrl
+    ? `<img src="${imageUrl}" alt="" class="confirm-img">`
+    : pending.icon;
+  confirmProductInput.value = name || "";
+  barcodeInfo.textContent = "Barcode: " + decodedText + (caffeinePer100ml ? ` · ${caffeinePer100ml}mg Koffein/100ml` : "");
+
+  setupVolumeUI(scanCategory, null, null);
+
+  confirmSheet.classList.remove("hidden");
+  confirmProductInput.focus();
+  confirmProductInput.select();
+}
+
+// Open Food Facts pflegt den Koffeinwert nur selten. Falls er fehlt, auf den
+// (per Websuche geprüften) Marken-Durchschnitt aus catalog.js zurückfallen,
+// erkannt am Markennamen im gescannten Produktnamen. Ohne Markentreffer bei
+// einem Energy-Scan den EU-Höchstwert (32mg/100ml) als Schätzung nehmen –
+// 10mg mehr oder weniger ist für die Statistik nicht entscheidend.
+function guessCaffeinePer100ml(category, name) {
+  if (category !== "energy") return null;
+  const lower = (name || "").toLowerCase();
+  const match = CATALOG.energy.find((b) => lower.includes(b.brand.toLowerCase()));
+  return match ? match.caffeinePer100ml : 32;
+}
+
+async function lookupProduct(barcode) {
+  const cached = await productsRef.doc(barcode).get();
+  if (cached.exists) {
+    const d = cached.data();
+    return { name: d.name, imageUrl: d.imageUrl, caffeinePer100ml: d.caffeinePer100ml || null };
+  }
+
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json`);
+    const data = await res.json();
+    if (data.status === 1 && data.product?.product_name) {
+      // Koffeinwert ist bei Open Food Facts nur selten gepflegt -> falls vorhanden, mitnehmen,
+      // sonst per Markenname aus catalog.js schätzen.
+      const caffeine100g = data.product.nutriments?.caffeine_100g;
+      const name = data.product.product_name;
+      const fromOff = typeof caffeine100g === "number" ? Math.round(caffeine100g * 1000) : null;
+      return {
+        name,
+        imageUrl: data.product.image_front_small_url || data.product.image_url || null,
+        caffeinePer100ml: fromOff ?? guessCaffeinePer100ml(scanCategory, name),
+      };
+    }
+  } catch (e) {
+    // offline oder API nicht erreichbar -> leer lassen, Nutzer tippt selbst
+  }
+  return { name: "", imageUrl: null, caffeinePer100ml: guessCaffeinePer100ml(scanCategory, "") };
+}
+
+// ---------- Verlauf ----------
+let verlaufRange = "7";
+document.querySelectorAll("#verlaufFilter .chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#verlaufFilter .chip").forEach((b) => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    verlaufRange = btn.dataset.range;
+    renderVerlauf();
+  });
+});
+
+function categoryIcon(category) {
+  return { energy: "⚡", coffee: "☕", beer: "🍺" }[category] || "•";
+}
+
+function formatDayLabel(dayString) {
+  const today = new Date().toDateString();
+  const yesterday = new Date(Date.now() - 86400000).toDateString();
+  if (dayString === today) return "Heute";
+  if (dayString === yesterday) return "Gestern";
+  const d = new Date(dayString);
+  return d.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" });
+}
+
+function renderVerlauf() {
+  const content = document.getElementById("verlaufContent");
+  if (!content) return;
+
+  let items = allEntries
+    .filter((e) => e.timestamp)
+    .map((e) => ({ kind: "entry", data: e, day: e.timestamp.toDate().toDateString(), sortTime: e.timestamp.toDate().getTime() }));
+
+  items = items.concat(
+    allShame.map((s) => ({
+      kind: "shame",
+      data: s,
+      day: s.missedDate,
+      // ans Ende des verpassten Tages sortieren, damit es wie ein Tages-Fazit wirkt
+      sortTime: new Date(s.missedDate).getTime() + 86399000,
+    }))
+  );
+
+  if (verlaufRange !== "all") {
+    const days = parseInt(verlaufRange, 10);
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    items = items.filter((it) => it.sortTime >= cutoff);
+  }
+  items.sort((a, b) => b.sortTime - a.sortTime);
+
+  content.innerHTML = "";
+  if (!items.length) {
+    content.innerHTML = emptyHint();
+    return;
+  }
+
+  const groups = [];
+  let lastDay = null;
+  for (const it of items) {
+    if (it.day !== lastDay) {
+      groups.push({ day: it.day, items: [] });
+      lastDay = it.day;
+    }
+    groups[groups.length - 1].items.push(it);
+  }
+
+  for (const group of groups) {
+    const heading = document.createElement("div");
+    heading.className = "rank-title verlauf-day";
+    heading.textContent = formatDayLabel(group.day);
+    content.appendChild(heading);
+
+    const ul = document.createElement("ul");
+    ul.className = "entry-list";
+    for (const it of group.items) {
+      const li = document.createElement("li");
+
+      if (it.kind === "shame") {
+        li.className = "entry-item shame-item";
+        li.innerHTML = `
+          <div>
+            <div>🖕 ${escapeHtml(shameMessage(it.data.person, it.data.streak || 1))}</div>
+            <div class="meta">Nichts eingetragen an diesem Tag.</div>
+          </div>
+        `;
+        ul.appendChild(li);
+        continue;
+      }
+
+      const e = it.data;
+      li.className = "entry-item";
+      const time = e.timestamp.toDate().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      const vol = e.volumeMl ? ` · ${formatVolume(e.volumeMl)}` : "";
+      li.innerHTML = `
+        <div>
+          <div>${categoryIcon(e.category)} ${escapeHtml(e.product)}${vol}</div>
+          <div class="meta">${escapeHtml(e.person)} · ${time}</div>
+        </div>
+      `;
+      if (e.person === myName()) {
+        const delBtn = document.createElement("button");
+        delBtn.textContent = "Löschen";
+        delBtn.addEventListener("click", () => {
+          entriesRef.doc(e.id).delete();
+          const n = parseInt(localStorage.getItem("mt_own_deletes") || "0", 10) + 1;
+          localStorage.setItem("mt_own_deletes", String(n));
+        });
+        li.appendChild(delBtn);
+      }
+      ul.appendChild(li);
+    }
+    content.appendChild(ul);
+  }
+}
+
+// ---------- Stats ----------
+// Standardmäßig zählt alles nur fürs laufende Jahr; "All-Time" ist der Ausnahme-Umschalter.
+let statsRange = "year";
+document.querySelectorAll("#statsRangeFilter .chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#statsRangeFilter .chip").forEach((b) => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    statsRange = btn.dataset.range;
+    renderStats();
+  });
+});
+
+document.getElementById("goToErfolgeBtn").addEventListener("click", () => switchView("erfolge"));
+
+function entriesInStatsRange() {
+  if (statsRange === "all") return allEntries;
+  const year = new Date().getFullYear();
+  return allEntries.filter((e) => e.timestamp && e.timestamp.toDate().getFullYear() === year);
+}
+
+function renderStats() {
+  const content = document.getElementById("statsContent");
+  content.innerHTML = "";
+  const scoped = entriesInStatsRange();
+  const yearLabel = statsRange === "year" ? ` ${new Date().getFullYear()}` : " (All-Time)";
+  content.appendChild(buildStatsBlock("Energy" + yearLabel, ["energy"], scoped, {}));
+  content.appendChild(buildStatsBlock("Koffein (Energy + Kaffee)" + yearLabel, ["energy", "coffee"], scoped, { showCaffeine: true, titleFn: koffeinTitle }));
+  content.appendChild(buildEnergyPerDayBlock(scoped));
+  content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
+  content.appendChild(buildProjectionBlock());
+  content.appendChild(buildPersonalTopFlavorsBlock(scoped));
+  content.appendChild(buildGlobalTopFlavorsBlock(scoped));
+}
+
+// Nur die eigenen Einträge: welche Sorten trinkst DU am meisten (über alle Kategorien).
+function buildPersonalTopFlavorsBlock(sourceEntries) {
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+  const mine = sourceEntries.filter((e) => e.person === myName());
+
+  const byProduct = {};
+  for (const e of mine) {
+    const key = `${e.brand ? e.brand + " " : ""}${e.product}`;
+    byProduct[key] = (byProduct[key] || 0) + 1;
+  }
+  const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+  wrap.innerHTML = `
+    <h3 class="subhead">⭐ Deine Top-Sorten</h3>
+    <div class="rank-section">
+      ${ranking.length ? ranking.map(([name, count], i) => rankRow(i, name, count)).join("") : emptyHint()}
+    </div>
+  `;
+  return wrap;
+}
+
+// Alle Einträge der ganzen Gruppe: welche Sorten laufen insgesamt am meisten (über alle Kategorien).
+function buildGlobalTopFlavorsBlock(sourceEntries) {
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+
+  const byProduct = {};
+  for (const e of sourceEntries) {
+    const key = `${e.brand ? e.brand + " " : ""}${e.product}`;
+    byProduct[key] = (byProduct[key] || 0) + 1;
+  }
+  const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+  wrap.innerHTML = `
+    <h3 class="subhead">🌍 Beliebteste Sorten (Gruppe)</h3>
+    <div class="rank-section">
+      ${ranking.length ? ranking.map(([name, count], i) => rankRow(i, name, count)).join("") : emptyHint()}
+    </div>
+  `;
+  return wrap;
+}
+
+// Hochrechnung: beim bisherigen Jahres-Schnitt, wo stehst du am 31.12.
+function buildProjectionBlock() {
+  const year = new Date().getFullYear();
+  const startOfYear = new Date(year, 0, 1).getTime();
+  const daysElapsed = Math.max(1, Math.floor((Date.now() - startOfYear) / 86400000) + 1);
+  const daysInYear = Math.round((new Date(year, 11, 31) - new Date(year, 0, 1)) / 86400000) + 1;
+  const factor = daysInYear / daysElapsed;
+
+  const yearEntries = allEntries.filter((e) => e.timestamp && e.timestamp.toDate().getFullYear() === year);
+  const byPerson = {};
+  for (const e of yearEntries) {
+    const d = (byPerson[e.person] ||= { koffein: 0, energyMl: 0 });
+    if (e.category !== "beer") d.koffein++;
+    if (e.category === "energy") d.energyMl += e.volumeMl || 0;
+  }
+  const rows = Object.entries(byPerson).map(([person, d]) => ({
+    person,
+    projKoffein: Math.round(d.koffein * factor),
+    projLiters: (d.energyMl / 1000) * factor,
+  }));
+  const byKoffein = [...rows].sort((a, b) => b.projKoffein - a.projKoffein);
+  const byLiters = [...rows].sort((a, b) => b.projLiters - a.projLiters);
+  const fmt1 = (n) => n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+  wrap.innerHTML = `
+    <h3 class="subhead">📈 Hochrechnung aufs Jahr ${year} <span class="total-pill">Tag ${daysElapsed}/${daysInYear}</span></h3>
+    <div class="rank-section">
+      <div class="rank-title">Voraussichtl. Koffein-Einträge (bei bisherigem Schnitt)</div>
+      ${byKoffein.length ? byKoffein.map((r, i) => rankRow(i, r.person, "~" + r.projKoffein)).join("") : emptyHint()}
+    </div>
+    <div class="rank-section">
+      <div class="rank-title">Voraussichtl. Energy-Liter</div>
+      ${byLiters.length ? byLiters.map((r, i) => rankRow(i, r.person, "~" + fmt1(r.projLiters) + " L")).join("") : emptyHint()}
+    </div>
+  `;
+  return wrap;
+}
+
+// Energy/Tag-Tracker: 0,5l gilt als "eine Dose" (Richtwert), damit unterschiedliche
+// Dosengrößen vergleichbar werden. Liter gesamt kommt direkt aus den Mengen-Angaben.
+function buildEnergyPerDayBlock(sourceEntries) {
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+  const energyEntries = sourceEntries.filter((e) => e.category === "energy" && e.timestamp && e.volumeMl);
+
+  const byPerson = {};
+  for (const e of energyEntries) {
+    const d = (byPerson[e.person] ||= { ml: 0, first: null, last: null });
+    d.ml += e.volumeMl;
+    const t = e.timestamp.toDate().getTime();
+    if (d.first === null || t < d.first) d.first = t;
+    if (d.last === null || t > d.last) d.last = t;
+  }
+
+  const rows = Object.entries(byPerson).map(([person, d]) => {
+    const liters = d.ml / 1000;
+    const dayspan = Math.max(1, Math.round((d.last - d.first) / 86400000) + 1);
+    const cansPerDay = d.ml / 500 / dayspan;
+    return { person, liters, cansPerDay };
+  });
+
+  const byLiters = [...rows].sort((a, b) => b.liters - a.liters);
+  const byCansPerDay = [...rows].sort((a, b) => b.cansPerDay - a.cansPerDay);
+
+  const fmt = (n) => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  wrap.innerHTML = `
+    <h3 class="subhead">⚡ Energy pro Tag <span class="total-pill">0,5l = 1 Dose (Richtwert)</span></h3>
+    <div class="rank-section">
+      <div class="rank-title">Liter Energy insgesamt</div>
+      ${byLiters.length ? byLiters.map((r, i) => rankRow(i, r.person, fmt(r.liters) + " L")).join("") : emptyHint()}
+    </div>
+    <div class="rank-section">
+      <div class="rank-title">Ø Dosen (0,5l) pro Tag</div>
+      ${byCansPerDay.length ? byCansPerDay.map((r, i) => rankRow(i, r.person, fmt(r.cansPerDay) + "/Tag")).join("") : emptyHint()}
+    </div>
+  `;
+  return wrap;
+}
+
+// Dramatische Zusatz-Titel je nach Leidensgrad, rein zum Spaß.
+function koffeinTitle(count) {
+  if (count >= 1000) return " 👑💀";
+  if (count >= 500) return " 🩺";
+  if (count >= 250) return " ⚙️";
+  if (count >= 100) return " 🔥";
+  if (count >= 25) return " 🫨";
+  return "";
+}
+function bierTitle(count) {
+  if (count >= 100) return " 💀";
+  if (count >= 50) return " 🫠";
+  if (count >= 20) return " 😵";
+  return "";
+}
+
+function buildStatsBlock(title, categories, sourceEntries, { showCaffeine, titleFn } = {}) {
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+  const filtered = sourceEntries.filter((e) => categories.includes(e.category));
+
+  const byPerson = {};
+  const caffeineByPerson = {};
+  for (const e of filtered) {
+    byPerson[e.person] = (byPerson[e.person] || 0) + 1;
+    if (typeof e.caffeineMg === "number") {
+      caffeineByPerson[e.person] = (caffeineByPerson[e.person] || 0) + e.caffeineMg;
+    }
+  }
+  const personRanking = Object.entries(byPerson).sort((a, b) => b[1] - a[1]);
+  const caffeineRanking = Object.entries(caffeineByPerson).sort((a, b) => b[1] - a[1]);
+
+  wrap.innerHTML = `
+    <h3 class="subhead">${title} <span class="total-pill">${filtered.length} gesamt</span></h3>
+    <div class="rank-section">
+      <div class="rank-title">Ranking Personen</div>
+      ${personRanking.length ? personRanking.map(([name, count], i) => rankRow(i, name + (titleFn ? titleFn(count) : ""), count)).join("") : emptyHint()}
+    </div>
+    ${
+      showCaffeine
+        ? `<div class="rank-section">
+      <div class="rank-title">Koffein-Ranking</div>
+      ${caffeineRanking.length ? caffeineRanking.map(([name, mg], i) => rankRow(i, name, mg + " mg")).join("") : emptyHint()}
+    </div>`
+        : ""
+    }
+  `;
+  return wrap;
+}
+
+function rankRow(i, label, count) {
+  const medal = ["🥇", "🥈", "🥉"][i] || `${i + 1}.`;
+  return `<div class="rank-row"><span class="rank-medal">${medal}</span><span class="rank-label">${escapeHtml(label)}</span><span class="rank-count">${count}</span></div>`;
+}
+
+function emptyHint() {
+  return `<div class="hint">Noch keine Einträge.</div>`;
+}
+
+// ---------- Erfolge ----------
+// Koffein = alles außer Bier (Energy + Kaffee zusammen).
+function koffeinCount(mine) {
+  return mine.filter((e) => e.category !== "beer").length;
+}
+function totalCaffeine(mine) {
+  return mine.reduce((sum, e) => sum + (typeof e.caffeineMg === "number" ? e.caffeineMg : 0), 0);
+}
+function distinctDays(mine) {
+  return new Set(mine.filter((e) => e.timestamp).map((e) => e.timestamp.toDate().toDateString())).size;
+}
+function maxEntriesInOneDay(mine) {
+  const perDay = {};
+  for (const e of mine) {
+    if (!e.timestamp) continue;
+    const day = e.timestamp.toDate().toDateString();
+    perDay[day] = (perDay[day] || 0) + 1;
+  }
+  return Math.max(0, ...Object.values(perDay));
+}
+function sortedTimestamps(mine) {
+  return mine.filter((e) => e.timestamp).map((e) => e.timestamp.toDate().getTime()).sort((a, b) => a - b);
+}
+function hasGapOfAtLeast(mine, ms) {
+  const ts = sortedTimestamps(mine);
+  for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] >= ms) return true;
+  return false;
+}
+function hasGapOfAtMost(mine, ms) {
+  const ts = sortedTimestamps(mine);
+  for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > 0 && ts[i] - ts[i - 1] <= ms) return true;
+  return false;
+}
+function longestSameProductStreak(mine) {
+  const sorted = mine.filter((e) => e.timestamp).sort((a, b) => a.timestamp.toDate() - b.timestamp.toDate());
+  let best = 0, cur = 0, prev = null;
+  for (const e of sorted) {
+    cur = e.product === prev ? cur + 1 : 1;
+    prev = e.product;
+    best = Math.max(best, cur);
+  }
+  return best;
+}
+function categoriesPerDay(mine) {
+  const byDay = {};
+  for (const e of mine) {
+    if (!e.timestamp) continue;
+    const day = e.timestamp.toDate().toDateString();
+    (byDay[day] ||= new Set()).add(e.category);
+  }
+  return Object.values(byDay);
+}
+function budgetBrands() {
+  return CATALOG.energy.filter((g) => g.brand !== "Monster").map((g) => g.brand);
+}
+// Rang-Achievements brauchen die Einträge der GANZEN Gruppe, nicht nur die eigenen.
+function koffeinCountsByPerson(all) {
+  const byPerson = {};
+  for (const e of all) {
+    if (e.category === "beer") continue;
+    byPerson[e.person] = (byPerson[e.person] || 0) + 1;
+  }
+  return byPerson;
+}
+
+const ACHIEVEMENTS = [
+  // --- Koffein-Mengen-Meilensteine ---
+  { id: "first", icon: "🎉", title: "Erster Kontakt", desc: "Dein erster Eintrag. Es gibt kein Zurück mehr.", check: (m) => m.length >= 1 },
+  { id: "ten", icon: "🔥", title: "Warm-Up", desc: "10x Koffein getrackt. Grinder-Status erreicht.", check: (m) => koffeinCount(m) >= 10 },
+  { id: "twentyfive", icon: "🫨", title: "Zittrige Hände", desc: "25 Koffein-Einträge. Löffel zittert schon beim Anblick.", check: (m) => koffeinCount(m) >= 25 },
+  { id: "fifty", icon: "💓", title: "Herzrasen inklusive", desc: "50x Koffein. Dein Puls sagt danke (nicht wirklich).", check: (m) => koffeinCount(m) >= 50 },
+  { id: "hundred", icon: "💯", title: "100er Club", desc: "100 Koffein-Einträge. Respekt und Mitgefühl zugleich.", check: (m) => koffeinCount(m) >= 100 },
+  { id: "twofifty", icon: "⚙️", title: "Methabolisch kaputt", desc: "250x. Dein Stoffwechsel hat aufgegeben.", check: (m) => koffeinCount(m) >= 250 },
+  { id: "fivehundred", icon: "🩺", title: "Ärzte hassen dich", desc: "500 Koffein-Einträge. Zeit für einen Check-up.", check: (m) => koffeinCount(m) >= 500 },
+  { id: "sevenfifty", icon: "🧪", title: "40% Taurin", desc: "750x. Wissenschaftlich fragwürdig, respektabel trotzdem.", check: (m) => koffeinCount(m) >= 750 },
+  { id: "thousand", icon: "👑", title: "KOFFEIN-GOTT", desc: "1000 Koffein-Einträge. Legende und Mahnmal zugleich.", check: (m) => koffeinCount(m) >= 1000 },
+  { id: "fifteenhundred", icon: "☠️", title: "Nicht mehr zu retten", desc: "1500x. Bitte auch mal Wasser trinken.", check: (m) => koffeinCount(m) >= 1500 },
+  { id: "twothousand", icon: "🏆", title: "Unsterblich. Vermutlich.", desc: "2000 Koffein-Einträge. Die Wissenschaft will dich studieren.", check: (m) => koffeinCount(m) >= 2000 },
+  { id: "threethousand", icon: "🫧", title: "Realität verschwommen", desc: "3000 Koffein-Einträge. War das echt alles real?", check: (m) => koffeinCount(m) >= 3000 },
+  { id: "fivethousand", icon: "🧟", title: "Lebender Gegenbeweis", desc: "5000 Koffein-Einträge. Die Medizin hat keine Erklärung für dich.", check: (m) => koffeinCount(m) >= 5000 },
+
+  // --- Koffein-mg-Meilensteine ---
+  { id: "caf1000", icon: "🫗", title: "1.000mg geschafft", desc: "Ein ordentlicher Anfang.", check: (m) => totalCaffeine(m) >= 1000 },
+  { id: "caf2500", icon: "🥤", title: "2.500mg Club", desc: "Langsam wird's ernst.", check: (m) => totalCaffeine(m) >= 2500 },
+  { id: "caf5000", icon: "🧃", title: "5.000mg Club", desc: "Insgesamt 5.000mg+ Koffein. Dein Blut ist quasi Energy Drink.", check: (m) => totalCaffeine(m) >= 5000 },
+  { id: "caf10000", icon: "💥", title: "10.000mg erreicht", desc: "Du spürst dein Herz jetzt auch in den Fingerspitzen.", check: (m) => totalCaffeine(m) >= 10000 },
+  { id: "caf20000", icon: "🫀", title: "Kardiologe im Kontaktbuch", desc: "20.000mg Koffein insgesamt. Nummer vielleicht speichern.", check: (m) => totalCaffeine(m) >= 20000 },
+  { id: "caf50000", icon: "⚡", title: "50.000mg. Du bist jetzt ein Akku.", desc: "Rein rechnerisch solltest du leuchten.", check: (m) => totalCaffeine(m) >= 50000 },
+  { id: "caf100000", icon: "💣", title: "100.000mg Club", desc: "Du gehörst jetzt eigentlich ins Periodensystem.", check: (m) => totalCaffeine(m) >= 100000 },
+
+  // --- Bier-Meilensteine ---
+  { id: "beerone", icon: "🍺", title: "Erstes Bier", desc: "Der Anfang vom Ende (im guten Sinne).", check: (m) => m.filter((e) => e.category === "beer").length >= 1 },
+  { id: "beerten", icon: "🍻", title: "Bierfan", desc: "10x Bier getrackt.", check: (m) => m.filter((e) => e.category === "beer").length >= 10 },
+  { id: "beertwentyfive", icon: "🍻", title: "Stammgast", desc: "25x Bier. Der Kellner kennt dich beim Namen.", check: (m) => m.filter((e) => e.category === "beer").length >= 25 },
+  { id: "beerfifty", icon: "🫠", title: "Alte Leber", desc: "50x Bier. Deine Leber schreibt Beschwerdebriefe.", check: (m) => m.filter((e) => e.category === "beer").length >= 50 },
+  { id: "beerhundred", icon: "💀", title: "Hopfen-Hundertschaft", desc: "100x Bier. Ein Denkmal wäre angebracht.", check: (m) => m.filter((e) => e.category === "beer").length >= 100 },
+  { id: "beertwohundred", icon: "🪦", title: "Hopfen-Grabstein", desc: "200x Bier. R.I.P. Leber, 20XX–heute.", check: (m) => m.filter((e) => e.category === "beer").length >= 200 },
+
+  // --- Vielfalt / Marken ---
+  { id: "variety", icon: "🌈", title: "Vielfalt", desc: "5 verschiedene Sorten probiert.", check: (m) => new Set(m.map((e) => e.product)).size >= 5 },
+  { id: "varietyten", icon: "🧬", title: "Sortenfetischist", desc: "10 verschiedene Sorten. Quasi Sommelier.", check: (m) => new Set(m.map((e) => e.product)).size >= 10 },
+  { id: "varietyfifteen", icon: "🔬", title: "Vollzeit-Sortenforscher", desc: "15 verschiedene Sorten probiert.", check: (m) => new Set(m.map((e) => e.product)).size >= 15 },
+  { id: "allrounder", icon: "🧭", title: "Allrounder", desc: "Energy, Kaffee und Bier je einmal getrackt.", check: (m) => ["energy", "coffee", "beer"].every((c) => m.some((e) => e.category === c)) },
+  {
+    id: "allbrands",
+    icon: "🗺️",
+    title: "Marken-Komplettist",
+    desc: "Mindestens eine Sorte von jeder Energy-Marke getrackt.",
+    check: (m) => {
+      const brands = new Set(m.filter((e) => e.category === "energy").map((e) => e.brand));
+      return CATALOG.energy.every((g) => brands.has(g.brand));
+    },
+  },
+  {
+    id: "mixedbag",
+    icon: "🎲",
+    title: "Markenhopper",
+    desc: "3 verschiedene Energy-Marken probiert.",
+    check: (m) => new Set(m.filter((e) => e.category === "energy").map((e) => e.brand)).size >= 3,
+  },
+  {
+    id: "cheaprally",
+    icon: "🪙",
+    title: "Geizhals-Rallye",
+    desc: "4 von 6 Billig-Marken probiert (alles außer Monster).",
+    check: (m) => {
+      const tried = new Set(m.filter((e) => e.category === "energy").map((e) => e.brand));
+      return budgetBrands().filter((b) => tried.has(b)).length >= 4;
+    },
+  },
+  {
+    id: "loyalist",
+    icon: "🫡",
+    title: "Loyalist",
+    desc: "15x hintereinander die gleiche Sorte getrackt.",
+    check: (m) => longestSameProductStreak(m) >= 15,
+  },
+
+  // --- Zeit-/Verhaltens-Achievements ---
+  { id: "night", icon: "🦉", title: "Nachteule", desc: "Ein Eintrag zwischen 0 und 4 Uhr.", check: (m) => m.some((e) => e.timestamp && e.timestamp.toDate().getHours() < 4) },
+  { id: "weekend", icon: "🎊", title: "Wochenend-Krieger", desc: "Eintrag an einem Samstag oder Sonntag.", check: (m) => m.some((e) => e.timestamp && [0, 6].includes(e.timestamp.toDate().getDay())) },
+  { id: "earlybird", icon: "🎒", title: "Vor der ersten Stunde", desc: "Eintrag vor 8 Uhr morgens. Bildung braucht Koffein.", check: (m) => m.some((e) => e.timestamp && e.timestamp.toDate().getHours() < 8) },
+  { id: "lastcall", icon: "🌌", title: "Last Call", desc: "Eintrag zwischen 23 und 24 Uhr.", check: (m) => m.some((e) => e.timestamp && e.timestamp.toDate().getHours() === 23) },
+  {
+    id: "nightowlweekend",
+    icon: "🦇",
+    title: "Das war keine gute Idee",
+    desc: "Eintrag zwischen 3 und 5 Uhr an einem Wochenende.",
+    check: (m) => m.some((e) => e.timestamp && (() => { const d = e.timestamp.toDate(); return [0, 6].includes(d.getDay()) && d.getHours() >= 3 && d.getHours() < 5; })()),
+  },
+  { id: "dayrush5", icon: "💀", title: "Tagesdosis überschritten", desc: "5+ Einträge an einem einzigen Tag.", check: (m) => maxEntriesInOneDay(m) >= 5 },
+  { id: "dayrush10", icon: "🚑", title: "Rettungsdienst informiert", desc: "10+ Einträge an einem einzigen Tag.", check: (m) => maxEntriesInOneDay(m) >= 10 },
+  { id: "streak7", icon: "🔁", title: "Das ist jetzt ein Habit", desc: "An 7 verschiedenen Tagen getrackt. (Problem?)", check: (m) => distinctDays(m) >= 7 },
+  { id: "streak30", icon: "📅", title: "Kalenderjahr-Abo", desc: "An 30 verschiedenen Tagen getrackt.", check: (m) => distinctDays(m) >= 30 },
+  {
+    id: "fullweek",
+    icon: "🗓️",
+    title: "Vollständiger Wochensatz",
+    desc: "An jedem Wochentag (Mo–So) schon mindestens einmal getrackt.",
+    check: (m) => new Set(m.filter((e) => e.timestamp).map((e) => e.timestamp.toDate().getDay())).size >= 7,
+  },
+  { id: "doubletap", icon: "⏱️", title: "Doppelschlag", desc: "Zwei Einträge innerhalb von 5 Minuten.", check: (m) => hasGapOfAtMost(m, 5 * 60 * 1000) },
+  {
+    id: "triathlon",
+    icon: "🎪",
+    title: "Triathlon",
+    desc: "Energy, Kaffee und Bier am selben Tag getrackt.",
+    check: (m) => categoriesPerDay(m).some((s) => s.has("energy") && s.has("coffee") && s.has("beer")),
+  },
+  {
+    id: "liquidcombo",
+    icon: "🫠",
+    title: "Du bist quasi flüssig",
+    desc: "Koffein und Bier am selben Tag. Stimulans trifft Depressivum.",
+    check: (m) => categoriesPerDay(m).some((s) => s.has("beer") && (s.has("energy") || s.has("coffee"))),
+  },
+  { id: "comeback", icon: "🔄", title: "Rückfall", desc: "Nach mindestens 7 Tagen Pause wieder zugeschlagen.", check: (m) => hasGapOfAtLeast(m, 7 * 24 * 60 * 60 * 1000) },
+  {
+    id: "regret",
+    icon: "🏳️",
+    title: "Reue",
+    desc: "Einen eigenen Eintrag wieder gelöscht.",
+    check: () => parseInt(localStorage.getItem("mt_own_deletes") || "0", 10) >= 1,
+  },
+
+  // --- Gruppen-Rangliste (vergleicht mit allen in der Gruppe) ---
+  {
+    id: "rankfirst",
+    icon: "👑",
+    title: "Chef vom Dienst",
+    desc: "Aktuell die meisten Koffein-Einträge in der Gruppe.",
+    check: (m, all) => {
+      const counts = koffeinCountsByPerson(all);
+      const me = counts[myName()] || 0;
+      const max = Math.max(0, ...Object.values(counts));
+      return me > 0 && me === max;
+    },
+  },
+  {
+    id: "rankpodium",
+    icon: "🥉",
+    title: "Stockerlplatz",
+    desc: "Unter den Top 3 im Koffein-Ranking der Gruppe.",
+    check: (m, all) => {
+      const counts = koffeinCountsByPerson(all);
+      const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      const idx = sorted.findIndex(([p]) => p === myName());
+      return idx >= 0 && idx < 3 && counts[myName()] > 0;
+    },
+  },
+  {
+    id: "rankworst",
+    icon: "🥄",
+    title: "Ehren-Schlusslicht",
+    desc: "Wenigste Koffein-Einträge in der Gruppe. Immerhin lebst du länger.",
+    check: (m, all) => {
+      const counts = koffeinCountsByPerson(all);
+      const entries = Object.entries(counts).filter(([, c]) => c > 0);
+      if (entries.length < 2) return false;
+      const min = Math.min(...entries.map(([, c]) => c));
+      return (counts[myName()] || 0) === min;
+    },
+  },
+];
+
+// ---------- Sound / Hype-TTS ----------
+// Keine echten Audio-Clips (Copyright an Stimme/Aufnahme von echten Personen wie
+// David Goggins o.ä.) – stattdessen eigene, selbst geschriebene Hype-Sprüche, die
+// der Browser per Sprachsynthese vorliest, plus simple selbst erzeugte Signaltöne.
+function randomFrom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function soundEnabled() {
+  return localStorage.getItem("mt_sound_enabled") !== "0";
+}
+
+const soundToggleBtn = document.getElementById("soundToggle");
+function syncSoundToggleLabel() {
+  soundToggleBtn.textContent = soundEnabled() ? "🔊" : "🔇";
+}
+syncSoundToggleLabel();
+soundToggleBtn.addEventListener("click", () => {
+  localStorage.setItem("mt_sound_enabled", soundEnabled() ? "0" : "1");
+  syncSoundToggleLabel();
+});
+
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playTone(freq, duration, type) {
+  if (!soundEnabled()) return;
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch (e) {
+    // Browser ohne Web-Audio-Support -> einfach stumm bleiben
+  }
+}
+
+function playDing() {
+  playTone(880, 0.15, "sine");
+  setTimeout(() => playTone(1320, 0.18, "sine"), 90);
+}
+
+function playAirhorn() {
+  playTone(150, 0.5, "sawtooth");
+  setTimeout(() => playTone(150, 0.5, "sawtooth"), 180);
+  setTimeout(() => playTone(150, 0.6, "sawtooth"), 360);
+}
+
+// Eigene Aufnahmen: einfach eigene mp3/m4a/wav-Dateien in sounds/hype/ bzw.
+// sounds/achievement/ legen und hier in den beiden Listen eintragen (siehe
+// README.md Abschnitt "Eigene Sounds"). Ohne eigene Datei bleibt es bei den
+// Ding/Airhorn-SFX, keine Browser-Robotstimme mehr.
+const HYPE_AUDIO_FILES = [
+  // "sounds/hype/mein-spruch-1.mp3",
+];
+const ACHIEVEMENT_AUDIO_FILES = [
+  // "sounds/achievement/mein-spruch-1.mp3",
+];
+
+function playHypeAudio(audioFiles) {
+  if (!soundEnabled() || !audioFiles.length) return;
+  try {
+    new Audio(randomFrom(audioFiles)).play().catch(() => {});
+  } catch (e) {
+    // Datei fehlt/kaputt -> einfach ohne Ton weitermachen
+  }
+}
+
+// ---------- Konfetti / Shake / Toast ----------
+function spawnConfetti(count = 50) {
+  const emojis = ["⚡", "🔥", "💀", "👑", "🍺", "🫨", "💥", "🧃"];
+  for (let i = 0; i < count; i++) {
+    const piece = document.createElement("div");
+    piece.className = "confetti-piece";
+    piece.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+    piece.style.left = Math.random() * 100 + "vw";
+    piece.style.fontSize = (1 + Math.random() * 1.4) + "rem";
+    const duration = 1.5 + Math.random() * 1.5;
+    piece.style.animationDuration = duration + "s";
+    document.body.appendChild(piece);
+    setTimeout(() => piece.remove(), duration * 1000 + 200);
+  }
+}
+
+function shakeScreen() {
+  document.body.classList.add("shake");
+  setTimeout(() => document.body.classList.remove("shake"), 500);
+}
+
+function showAchvToast(achv) {
+  const toast = document.createElement("div");
+  toast.className = "achv-toast";
+  toast.innerHTML = `🏆 ACHIEVEMENT UNLOCKED<br>${achv.icon} ${escapeHtml(achv.title)}`;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3200);
+}
+
+function renderAchievements() {
+  const mine = allEntries.filter((e) => e.person === myName());
+  const grid = document.getElementById("achievementsGrid");
+  grid.innerHTML = "";
+
+  // "seen" = jemals unlocked (dauerhaft, auch wenn z.B. ein Rang-Achievement
+  // später nicht mehr live zutrifft, bleibt die Trophäe trotzdem bestehen).
+  const seenKey = "mt_seen_achv_" + myName();
+  const seen = new Set(JSON.parse(localStorage.getItem(seenKey) || "[]"));
+  const isFirstRun = seen.size === 0; // keine Konfetti-Lawine beim ersten Laden alter Daten
+  const newlyUnlocked = [];
+
+  for (const a of ACHIEVEMENTS) {
+    const liveTrue = a.check(mine, allEntries);
+    const unlocked = liveTrue || seen.has(a.id);
+    if (liveTrue && !seen.has(a.id)) {
+      newlyUnlocked.push(a);
+      seen.add(a.id);
+    }
+    const card = document.createElement("div");
+    card.className = "achv-card" + (unlocked ? " unlocked" : "");
+    card.innerHTML = `
+      <div class="achv-icon">${unlocked ? a.icon : "🔒"}</div>
+      <div class="achv-title">${escapeHtml(a.title)}</div>
+      <div class="achv-desc">${escapeHtml(a.desc)}</div>
+    `;
+    grid.appendChild(card);
+  }
+
+  localStorage.setItem(seenKey, JSON.stringify([...seen]));
+
+  if (newlyUnlocked.length && !isFirstRun) {
+    showAchvToast(newlyUnlocked[newlyUnlocked.length - 1]);
+    spawnConfetti();
+    shakeScreen();
+    playAirhorn();
+    playHypeAudio(ACHIEVEMENT_AUDIO_FILES);
+  }
+}
+
+// ---------- Service Worker (PWA) ----------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
