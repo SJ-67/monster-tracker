@@ -44,7 +44,7 @@ function switchView(name) {
   });
   if (name === "verlauf") renderVerlauf();
   if (name === "stats") renderStats();
-  if (name === "erfolge") renderAchievements();
+  if (name === "erfolge") renderAchievements(selectedStatsPerson || myName());
 }
 
 // ---------- Firebase ----------
@@ -94,7 +94,7 @@ function listenToEntries() {
       checkMissingDay();
       renderVerlauf();
       renderStats();
-      renderAchievements();
+      renderAchievements(selectedStatsPerson || myName());
     },
     (err) => {
       statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
@@ -761,6 +761,33 @@ document.querySelectorAll("#statsRangeFilter .chip").forEach((btn) => {
 
 document.getElementById("goToErfolgeBtn").addEventListener("click", () => switchView("erfolge"));
 
+// Profil-Umschalter: welche Person wird in "Top-Sorten" / Erfolgen angezeigt.
+// null heißt "ich selbst".
+let selectedStatsPerson = null;
+
+function getGroupPersons() {
+  const set = new Set(allEntries.map((e) => e.person));
+  set.add(myName());
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+function renderStatsPersonFilter() {
+  const wrap = document.getElementById("statsPersonFilter");
+  const current = selectedStatsPerson || myName();
+  wrap.innerHTML = "";
+  for (const person of getGroupPersons()) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (person === current ? " selected" : "");
+    chip.textContent = person === myName() ? "Du" : person;
+    chip.addEventListener("click", () => {
+      selectedStatsPerson = person;
+      renderStats();
+    });
+    wrap.appendChild(chip);
+  }
+}
+
 function entriesInStatsRange() {
   if (statsRange === "all") return allEntries;
   const year = new Date().getFullYear();
@@ -768,6 +795,7 @@ function entriesInStatsRange() {
 }
 
 function renderStats() {
+  renderStatsPersonFilter();
   const content = document.getElementById("statsContent");
   content.innerHTML = "";
   const scoped = entriesInStatsRange();
@@ -777,25 +805,26 @@ function renderStats() {
   content.appendChild(buildEnergyPerDayBlock(scoped));
   content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
   content.appendChild(buildProjectionBlock());
-  content.appendChild(buildPersonalTopFlavorsBlock(scoped));
+  content.appendChild(buildPersonTopFlavorsBlock(scoped, selectedStatsPerson || myName()));
   content.appendChild(buildGlobalTopFlavorsBlock(scoped));
 }
 
-// Nur die eigenen Einträge: welche Sorten trinkst DU am meisten (über alle Kategorien).
-function buildPersonalTopFlavorsBlock(sourceEntries) {
+// Top-Sorten der ausgewählten Person (per Profil-Umschalter oben, Default: man selbst).
+function buildPersonTopFlavorsBlock(sourceEntries, person) {
   const wrap = document.createElement("div");
   wrap.className = "stats-block";
-  const mine = sourceEntries.filter((e) => e.person === myName());
+  const theirs = sourceEntries.filter((e) => e.person === person);
 
   const byProduct = {};
-  for (const e of mine) {
+  for (const e of theirs) {
     const key = `${e.brand ? e.brand + " " : ""}${e.product}`;
     byProduct[key] = (byProduct[key] || 0) + 1;
   }
   const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const title = person === myName() ? "⭐ Deine Top-Sorten" : `⭐ Top-Sorten: ${escapeHtml(person)}`;
 
   wrap.innerHTML = `
-    <h3 class="subhead">⭐ Deine Top-Sorten</h3>
+    <h3 class="subhead">${title}</h3>
     <div class="rank-section">
       ${ranking.length ? ranking.map(([name, count], i) => rankRow(i, name, count)).join("") : emptyHint()}
     </div>
@@ -1296,10 +1325,32 @@ function showAchvToast(achv) {
   setTimeout(() => toast.remove(), 3200);
 }
 
-function renderAchievements() {
-  const mine = allEntries.filter((e) => e.person === myName());
+function renderAchievements(viewPerson) {
+  const person = viewPerson || myName();
+  const isOwnProfile = person === myName();
+  const heading = document.getElementById("erfolgeHeading");
+  if (heading) heading.textContent = isOwnProfile ? "🏆 Erfolge" : `🏆 Erfolge: ${person}`;
+
+  const mine = allEntries.filter((e) => e.person === person);
   const grid = document.getElementById("achievementsGrid");
   grid.innerHTML = "";
+
+  if (!isOwnProfile) {
+    // Fremdes Profil: nur Live-Stand zeigen, kein eigenes Unlock-Tracking (das
+    // liegt eh nur lokal auf DEREN Gerät), also auch kein Toast/Konfetti/Sound.
+    for (const a of ACHIEVEMENTS) {
+      const unlocked = a.check(mine, allEntries);
+      const card = document.createElement("div");
+      card.className = "achv-card" + (unlocked ? " unlocked" : "");
+      card.innerHTML = `
+        <div class="achv-icon">${unlocked ? a.icon : "🔒"}</div>
+        <div class="achv-title">${escapeHtml(a.title)}</div>
+        <div class="achv-desc">${escapeHtml(a.desc)}</div>
+      `;
+      grid.appendChild(card);
+    }
+    return;
+  }
 
   // "seen" = jemals unlocked (dauerhaft, auch wenn z.B. ein Rang-Achievement
   // später nicht mehr live zutrifft, bleibt die Trophäe trotzdem bestehen).
