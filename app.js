@@ -601,6 +601,45 @@ function findCatalogItem(category, name, barcode) {
   return hits.find((i) => i.product !== "Ultra Zero") || hits[0] || null;
 }
 
+// ---------- Biersorten ----------
+function knownBeerBrand(text) {
+  const norm = (t) => t.toLowerCase().replace(/[’´`]/g, "'").replace(/-/g, " ");
+  return Object.keys(BEER_BRANDS).find((b) => norm(text).includes(norm(b))) || null;
+}
+
+function isAlcoholFree(text) {
+  return /alkoholfrei|alcohol.?free|\b0[.,]0/i.test(text);
+}
+
+function beerType(name) {
+  const lower = (name || "").toLowerCase();
+  if (/radler|alsterwasser/.test(lower)) return "Radler";
+  if (/wei(ß|ss)bier|weizen|hefe|wei(ß|ss)e\b/.test(lower)) return "Weizen";
+  if (/pils|tannenzäpfle/.test(lower)) return "Pils";
+  if (/\bhell(es)?\b/.test(lower)) return "Helles";
+  // Nur wenn außer der Marke nichts dasteht, sonst würde z.B. "Paulaner Spezi" zum Weizen.
+  const brand = knownBeerBrand(lower);
+  const rest = lower.replace(/alkoholfrei|0[.,]0\s*%?|premium|bier/g, "").trim();
+  return brand && rest === brand.toLowerCase() ? BEER_BRANDS[brand] : null;
+}
+
+// Baut aus den uneinheitlichen Datenbank-Angaben einen festen Namen, z.B. "Krombacher Pils".
+function beerName(name, brands, categories) {
+  const first = (brands || "").split(",")[0].trim();
+  const brand = knownBeerBrand(`${name} ${brands}`) || first;
+  if (!brand) return name;
+  const tags = categories || [];
+  const free = isAlcoholFree(name) || tags.includes("en:non-alcoholic-beers");
+  const type =
+    beerType(name) ||
+    (tags.includes("en:wheat-beers") && "Weizen") ||
+    (tags.includes("en:pilsners") && "Pils") ||
+    (!name.toLowerCase().includes(brand.toLowerCase()) && beerType(`${brand} ${name}`.trim()));
+  const suffix = free ? " alkoholfrei" : "";
+  if (type) return (brand.toLowerCase().includes(type.toLowerCase()) ? brand : `${brand} ${type}`) + suffix;
+  return name.toLowerCase().includes(brand.toLowerCase()) ? name : `${brand} ${name}`.trim();
+}
+
 async function onScanSuccess(decodedText) {
   stopScanner();
   const { name, imageUrl, caffeinePer100ml } = await lookupProduct(decodedText);
@@ -657,6 +696,13 @@ async function lookupProduct(barcode) {
   try {
     const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json`);
     const data = await res.json();
+    if (data.status === 1 && scanCategory === "beer" && (data.product?.product_name || data.product?.brands)) {
+      return {
+        name: beerName(data.product.product_name || "", data.product.brands, data.product.categories_tags),
+        imageUrl: data.product.image_front_small_url || data.product.image_url || null,
+        caffeinePer100ml: null,
+      };
+    }
     if (data.status === 1 && data.product?.product_name) {
       // Koffeinwert ist bei Open Food Facts nur selten gepflegt -> falls vorhanden, mitnehmen,
       // sonst per Markenname aus catalog.js schätzen.
@@ -859,7 +905,10 @@ function countByFlavor(entries) {
   const byProduct = {};
   for (const e of entries) {
     if (e.product === "Monster") continue;
-    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
+    // Biermarken zählen zusammen unter ihrer Sorte: "Krombacher Pils" -> "Bier Pils".
+    const type = e.category === "beer" && beerType(e.product);
+    const key = type ? `Bier ${type}` : e.product;
+    byProduct[key] = (byProduct[key] || 0) + 1;
   }
   return byProduct;
 }
@@ -870,10 +919,9 @@ function alcoholGrams(entry) {
   if (entry.category !== "beer" || !entry.volumeMl) return 0;
   // Ältere Einträge und Gruppensorten sind als "Bier <Sorte>" gespeichert.
   const name = entry.product.toLowerCase().replace(/^bier /, "");
-  if (name.includes("alkoholfrei")) return 0;
-  const match = [...CATALOG.beer, ...allCustomFlavors.filter((f) => f.category === "beer")].find(
-    (i) => !i.custom && (i.product || i.brand).toLowerCase() === name
-  );
+  if (isAlcoholFree(name)) return 0;
+  const items = [...CATALOG.beer, ...allCustomFlavors.filter((f) => f.category === "beer")].filter((i) => !i.custom);
+  const match = items.find((i) => (i.product || i.brand).toLowerCase() === name) || items.find((i) => i.product === beerType(name));
   // 1 ml reiner Alkohol wiegt rund 0,8 g
   return entry.volumeMl * ((match?.abv ?? DEFAULT_ABV) / 100) * 0.8;
 }

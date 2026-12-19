@@ -119,3 +119,15 @@ const VOLUME_OPTIONS = {
   beer: [250, 300, 330, 500],
   coffee: [150, 200, 300],
 };
+
+// Biermarken für den Scanner. Der Wert ist die Sorte, die gemeint ist, wenn in der
+// Produktdatenbank nur der Markenname steht (null = keine eindeutige Hauptsorte).
+const BEER_BRANDS = {
+  "Krombacher": "Pils", "Bitburger": "Pils", "Veltins": "Pils", "Warsteiner": "Pils", "Beck's": "Pils",
+  "Jever": "Pils", "Radeberger": "Pils", "Hasseröder": "Pils", "König": "Pils", "Flensburger": "Pils",
+  "Rothaus": "Pils", "Stuttgarter Hofbräu": "Pils", "Dinkelacker": "Pils", "Pilsner Urquell": "Pils",
+  "Augustiner": "Helles", "Tegernseer": "Helles", "Bayreuther": "Helles",
+  "Paulaner": "Weizen", "Erdinger": "Weizen", "Franziskaner": "Weizen", "Schneider": "Weizen", "Maisel's": "Weizen",
+  "Oettinger": null, "Hacker-Pschorr": null, "Löwenbräu": null, "Spaten": null, "Weihenstephaner": null,
+  "Mönchshof": null, "Schwaben Bräu": null, "Wulle": null, "Sanwald": null, "Gösser": null,
+};
