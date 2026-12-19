@@ -32,7 +32,7 @@ const alcoholFreeCount = (m) => byCategory(m, "beer").filter((e) => isAlcoholFre
 // "Bier Glühwein" heißen Einträge, die noch aus der alten Gruppensorte stammen.
 const countDrink = (m, name) => countProduct(m, name) + countProduct(m, "Bier " + name);
 
-const ACHIEVEMENT_GROUPS = ["Klassiker", "Monster", "Koffein", "Alkohol", "Kalender", "Casino", "Roulette", "Blackjack", "Coin Flip", "Flieger", "Kirks"];
+const ACHIEVEMENT_GROUPS = ["Klassiker", "Monster", "Koffein", "Alkohol", "Kalender", "Casino", "Roulette", "Blackjack", "Coin Flip", "Flieger", "Kirks", "Malochen"];
 
 const EXTRA_ACHIEVEMENTS = {
   Monster: [
@@ -190,6 +190,35 @@ const EXTRA_ACHIEVEMENTS = {
     ["bank30", "🗿", "Diamantenhände", "Eine 30-Tage-Anlage durchgehalten.", (m, a, c) => c.longDeposits >= 1],
     ["bankint100", "🧐", "Privatier", "100 Kirks Zinsen kassiert.", (m, a, c) => c.interestEarned >= 100],
     ["kirkrich", "👑", "Oligarch", "Reichste Person der Gruppe.", (m, a, c) => c.richest],
+  ],
+
+  Malochen: [
+    ["work1", "👷", "Erster Arbeitstag", "Eine Schicht geschafft. Ab jetzt geht's bergab.", (m, a, c) => c.work.shifts >= 1],
+    ["work10", "🧰", "Probezeit bestanden", "10 Schichten.", (m, a, c) => c.work.shifts >= 10],
+    ["work50", "📆", "Unbefristet", "50 Schichten.", (m, a, c) => c.work.shifts >= 50],
+    ["work200", "🏅", "Betriebsjubiläum", "200 Schichten. Es gibt einen Kugelschreiber.", (m, a, c) => c.work.shifts >= 200],
+    ["workall", "🎓", "Lückenloser Lebenslauf", "Alle drei Jobs ausprobiert.", (m, a, c) => c.work.pfandShifts && c.work.kippenShifts && c.work.omaShifts],
+    ["workpay25", "🪙", "Mindestlohn", "25 Kirks erarbeitet.", (m, a, c) => c.work.earned >= 25],
+    ["workpay250", "💶", "Besserverdiener", "250 Kirks erarbeitet.", (m, a, c) => c.work.earned >= 250],
+    ["workpay1000", "🏭", "Arbeiterklasse", "1000 Kirks erarbeitet.", (m, a, c) => c.work.earned >= 1000],
+    ["fraud1", "🕵️", "Stempelkartenkünstler", "Zum ersten Mal Arbeitszeitbetrug begangen.", (m, a, c) => c.work.fraud >= 1],
+    ["fraud5", "🛌", "Homeoffice-Profi", "5x Arbeitszeitbetrug.", (m, a, c) => c.work.fraud >= 5],
+    ["fraud15", "🏖️", "Karteileiche", "15x Arbeitszeitbetrug. Arbeitest du überhaupt?", (m, a, c) => c.work.fraud >= 15],
+    ["pfand50", "🍾", "Grüner Daumen", "50 Dosen Pfand gesammelt.", (m, a, c) => c.work.cans >= 50],
+    ["pfand500", "🛒", "Einkaufswagen voll", "500 Dosen Pfand gesammelt.", (m, a, c) => c.work.cans >= 500],
+    ["pfand2000", "♻️", "Recyclinghof", "2000 Dosen Pfand gesammelt.", (m, a, c) => c.work.cans >= 2000],
+    ["pfandbest", "🦅", "Adlerauge", "In einer Runde 24 Dosen erwischt.", (m, a, c) => c.work.bestCans >= 24],
+    ["cig20", "🚬", "Erste Schachtel", "Eine Schachtel vollgestopft.", (m, a, c) => c.work.packs >= 1],
+    ["cig10p", "🏪", "Kiosk-Lieferant", "10 Schachteln vollgestopft.", (m, a, c) => c.work.packs >= 10],
+    ["cigperfect", "🤌", "Feinmotoriker", "Eine Schachtel ohne kaputte Hülse.", (m, a, c) => c.work.perfectPacks >= 1],
+    ["cigperfect10", "🦾", "Stopfmaschine", "10 fehlerfreie Schachteln.", (m, a, c) => c.work.perfectPacks >= 10],
+    ["oma1", "☎️", "Hallo Oma", "Beim Enkeltrick rechtzeitig aufgelegt.", (m, a, c) => c.work.omaWins >= 1],
+    ["oma4", "🎭", "Oscarreif", "Beim Enkeltrick Stufe 4 geschafft.", (m, a, c) => c.work.bestOma >= 4],
+    ["omamax", "👑", "Lieblingsenkel", "Eine Oma komplett um den Finger gewickelt.", (m, a, c) => c.work.omaMax >= 1],
+    ["jail1", "🚔", "Vorbestraft", "Zum ersten Mal im Knast.", (m, a, c) => c.work.jails >= 1],
+    ["jail10", "⛓️", "Stammzelle", "10x im Knast. Dein Name steht an der Tür.", (m, a, c) => c.work.jails >= 10],
+    ["bail1", "🔓", "Wahre Freundschaft", "Jemanden aus dem Knast freigekauft.", (m, a, c) => c.work.bailsPaid >= 1],
+    ["bailed1", "🤝", "Schuldet dir was", "Aus dem Knast freigekauft worden.", (m, a, c) => c.work.bailedOut >= 1],
   ],
 };
 

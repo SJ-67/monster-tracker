@@ -32,7 +32,7 @@ function myName() {
 }
 
 // ---------- Tab-Navigation (die "Fenster") ----------
-const views = ["koffein", "bier", "verlauf", "stats", "erfolge", "casino"];
+const views = ["koffein", "bier", "verlauf", "stats", "erfolge", "casino", "arbeit"];
 document.querySelectorAll(".navbtn").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
@@ -45,6 +45,7 @@ function switchView(name) {
     b.classList.toggle("active", b.dataset.view === name);
   });
   updateCasinoAudio();
+  if (name === "arbeit") renderWork();
   if (name === "verlauf") renderVerlauf();
   if (name === "stats") renderStats();
   if (name === "erfolge") renderAchievements(selectedStatsPerson || myName());
@@ -193,6 +194,7 @@ function onEntriesChanged() {
   renderVerlauf();
   renderStats();
   renderAchievements(selectedStatsPerson || myName());
+  renderWork();
   renderCoins();
 }
 
@@ -941,13 +943,17 @@ function renderVerlauf() {
       }
 
       if (it.kind === "casino") {
-        const { person, game, diff, timestamp } = it.data;
-        const won = diff > 0;
+        const { person, game, diff, timestamp, kind, icon, text, good } = it.data;
+        const work = kind === "work";
+        const won = work ? good : diff > 0;
+        const headline = work
+          ? `${escapeHtml(icon)} ${escapeHtml(person)} ${escapeHtml(text)}`
+          : `${won ? "🤑" : "💸"} ${escapeHtml(person)} hat beim ${escapeHtml(game)} ${kirks(Math.abs(diff))} ${won ? "gewonnen!" : "verzockt."}`;
         li.className = "entry-item " + (won ? "casino-win-item" : "shame-item");
         li.innerHTML = `
           <div>
-            <div>${won ? "🤑" : "💸"} ${escapeHtml(person)} hat beim ${escapeHtml(game)} ${kirks(Math.abs(diff))} ${won ? "gewonnen!" : "verzockt."}</div>
-            <div class="meta">Casino · ${timestamp.toDate().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
+            <div>${headline}</div>
+            <div class="meta">${work ? "Arbeit" : "Casino"} · ${timestamp.toDate().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
           </div>
         `;
         ul.appendChild(li);
@@ -1039,6 +1045,7 @@ function renderStats() {
   content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
   content.appendChild(buildAlcoholBlock(scoped, yearLabel));
   content.appendChild(buildProjectionBlock());
+  content.appendChild(buildWorkBlock());
   content.appendChild(buildPersonTopFlavorsBlock(scoped, selectedStatsPerson || myName()));
   content.appendChild(buildGlobalTopFlavorsBlock(scoped));
 }

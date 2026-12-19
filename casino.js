@@ -1,8 +1,15 @@
 // ---------- Kirk-Konto ----------
 // Verdiente Kirks werden immer live aus den Einträgen berechnet, in Firestore
 // liegt pro Person nur der Saldo aus dem Casino (Gewinne minus Einsätze).
-const ML_PER_COIN = 250;
-const KIRKS_PER_ACHIEVEMENT = 3;
+// Seit der Gehaltserhöhung bringen Getränke und Erfolge das Fünffache. Ältere
+// Einträge zählen zum alten Satz weiter, sonst wären alle schlagartig reich.
+const RAISE_AT = Date.parse("2026-12-19T23:00:00+01:00");
+const OLD_ML_PER_KIRK = 250;
+const ML_PER_KIRK = 50;
+const OLD_KIRKS_PER_DRINK = 1;
+const KIRKS_PER_DRINK = 5;
+const OLD_KIRKS_PER_ACHIEVEMENT = 3;
+const KIRKS_PER_ACHIEVEMENT = 15;
 const walletsRef = db.collection("groups").doc(groupId).collection("wallets");
 const casinoEventsRef = db.collection("groups").doc(groupId).collection("casinoEvents");
 const BIG_AMOUNT = 100;
@@ -24,6 +31,8 @@ auth.onAuthStateChanged((user) => {
     }
     renderCoins();
     renderBank();
+    renderWork();
+    if (document.getElementById("view-stats").classList.contains("active")) renderStats();
     announceReadyDeposits();
     if (entriesLoaded) renderAchievements(selectedStatsPerson || myName());
   });
@@ -36,6 +45,7 @@ auth.onAuthStateChanged((user) => {
 function casinoInfo(person) {
   const stats = casinoStats[person] || {};
   const games = stats.games || {};
+  const work = stats.work || {};
   const persons = getGroupPersons();
   const own = person === myName();
   // Solange ein Spiel läuft, darf der schon gebuchte Gewinn nichts verraten.
@@ -50,7 +60,9 @@ function casinoInfo(person) {
     achievements: stats.achievements || [],
     idle: !own || !(flipping || spinning || flight || (bj && !bj.over)),
     total: Object.values(games).reduce((a, b) => a + b, 0),
-    net: (casinoNet?.[person] || 0) + deposited - hidden,
+    work,
+    // Nur das Casino-Ergebnis, ohne Lohn und Freikaufen.
+    net: (casinoNet?.[person] || 0) + deposited - hidden - (work.earned || 0) + (work.bailsPaid || 0) * BAIL_COST,
     balance: casinoNet ? balance : null,
     richest: !!casinoNet && balance > 0 && persons.length > 1 && persons.every((p) => wealth(p) <= balance),
   };
@@ -93,7 +105,12 @@ function reportBigResult(game, before, diff) {
 
 function achievementCoins(person) {
   const unlocked = new Set(casinoStats[person]?.achievements || []);
-  return ACHIEVEMENTS.filter((a) => unlocked.has(a.id)).length * KIRKS_PER_ACHIEVEMENT;
+  // Nach der Gehaltserhöhung freigeschaltete stehen zusätzlich in achievementsNew.
+  const fullPay = new Set(casinoStats[person]?.achievementsNew || []);
+  return ACHIEVEMENTS.filter((a) => unlocked.has(a.id)).reduce(
+    (sum, a) => sum + (fullPay.has(a.id) ? KIRKS_PER_ACHIEVEMENT : OLD_KIRKS_PER_ACHIEVEMENT),
+    0
+  );
 }
 
 // Schreibt neu freigeschaltete Erfolge ins Konto, die Kirks dafür ergeben sich daraus.
@@ -102,8 +119,9 @@ function creditAchievements(unlockedIds) {
   const stored = new Set(casinoStats[myName()]?.achievements || []);
   const fresh = ACHIEVEMENTS.filter((a) => unlockedIds.has(a.id) && !stored.has(a.id)).map((a) => a.id);
   if (!fresh.length) return;
+  const ids = firebase.firestore.FieldValue.arrayUnion(...fresh);
   walletsRef.doc(encodeURIComponent(myName())).set(
-    { person: myName(), achievements: firebase.firestore.FieldValue.arrayUnion(...fresh) },
+    { person: myName(), achievements: ids, achievementsNew: ids },
     { merge: true }
   );
   const label = fresh.length === 1 ? "Erfolg" : `${fresh.length} Erfolge`;
@@ -115,9 +133,17 @@ function earnedCoins(person) {
 }
 
 function coinsFor(mine) {
-  const energyMl = mine.filter((e) => e.category === "energy").reduce((sum, e) => sum + (e.volumeMl || 0), 0);
-  const drinks = mine.filter((e) => e.category === "beer" && !isAlcoholFree(e.product)).length;
-  return Math.floor(energyMl / ML_PER_COIN) + drinks;
+  // Gerade erst gespeicherte Einträge haben noch keine fertige Zeit, sind also neu.
+  const isOld = (e) => typeof e.timestamp?.toMillis === "function" && e.timestamp.toMillis() < RAISE_AT;
+  const pay = (entries, mlPerKirk, kirksPerDrink) => {
+    const energyMl = entries.filter((e) => e.category === "energy").reduce((sum, e) => sum + (e.volumeMl || 0), 0);
+    const drinks = entries.filter((e) => e.category === "beer" && !isAlcoholFree(e.product)).length;
+    return Math.floor(energyMl / mlPerKirk) + drinks * kirksPerDrink;
+  };
+  return (
+    pay(mine.filter(isOld), OLD_ML_PER_KIRK, OLD_KIRKS_PER_DRINK) +
+    pay(mine.filter((e) => !isOld(e)), ML_PER_KIRK, KIRKS_PER_DRINK)
+  );
 }
 
 function coinBalance(person) {

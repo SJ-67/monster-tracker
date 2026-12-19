@@ -28,6 +28,11 @@ function casinoVisible() {
   return document.getElementById("view-casino").classList.contains("active") && !document.hidden;
 }
 
+// Geräusche gibt es im Casino und beim Malochen, Musik nur im Casino.
+function gamesVisible() {
+  return casinoVisible() || (document.getElementById("view-arbeit").classList.contains("active") && !document.hidden);
+}
+
 function musicEnabled() {
   return localStorage.getItem("mt_casino_music") !== "0";
 }
@@ -103,14 +108,14 @@ function scheduleBeat(at, count) {
 }
 
 function updateCasinoAudio() {
-  const open = casinoVisible() && soundEnabled();
+  const open = gamesVisible() && soundEnabled();
   if (!open && !casinoBus) return;
   const { ctx, out, music } = getCasinoBus();
   if (open && ctx.state !== "running") ctx.resume().catch(() => {});
   out.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, 0.08);
-  music.gain.setTargetAtTime(musicEnabled() ? 0.5 : 0, ctx.currentTime, 0.08);
+  music.gain.setTargetAtTime(casinoVisible() && musicEnabled() ? 0.5 : 0, ctx.currentTime, 0.08);
 
-  const play = open && musicEnabled();
+  const play = open && casinoVisible() && musicEnabled();
   if (play && !musicTimer) {
     beatCount = 0;
     nextBeatAt = 0;
@@ -144,7 +149,7 @@ document.addEventListener("visibilitychange", updateCasinoAudio);
 
 // ---------- Geräusche ----------
 function casinoSound(play) {
-  if (!soundEnabled() || !casinoVisible()) return;
+  if (!soundEnabled() || !gamesVisible()) return;
   try {
     play(getCasinoBus().ctx.currentTime + 0.01);
   } catch (e) {
@@ -208,6 +213,24 @@ function soundLose() {
   casinoSound((t) => {
     [58, 57, 56].forEach((n, i) => note(midi(n), t + i * 0.2, 0.2, { type: "sawtooth", volume: 0.1, attack: 0.03 }));
     note(midi(55), t + 0.6, 0.6, { type: "sawtooth", volume: 0.1, attack: 0.03, slideTo: midi(52) });
+  });
+}
+
+function soundCan() {
+  casinoSound((t) => {
+    note(1250, t, 0.07, { type: "square", volume: 0.08 });
+    hiss(t, 0.08, { freq: 5200, q: 3, volume: 0.35 });
+    note(900, t + 0.05, 0.08, { type: "triangle", volume: 0.2 });
+  });
+}
+
+function soundRip() {
+  casinoSound((t) => hiss(t, 0.28, { freq: 6000, slideTo: 900, volume: 0.6 }));
+}
+
+function soundSiren() {
+  casinoSound((t) => {
+    for (let i = 0; i < 6; i++) note(i % 2 ? 585 : 440, t + i * 0.28, 0.3, { type: "square", volume: 0.09, attack: 0.02 });
   });
 }
 

@@ -197,7 +197,21 @@
 
     <h3 class="subhead">Reichste der Gruppe</h3>
     <div id="richList"></div>
-    <p class="hint">1 Kirk pro 0,25 l Energy und pro Alkohol-Eintrag, 3 Kirks pro Erfolg. Nur Spielgeld.</p>
+    <p class="hint">10 Kirks pro 0,5 l Energy, 5 pro Alkohol-Eintrag, 15 pro Erfolg. Nur Spielgeld.</p>
+  </section>
+
+  <!-- ===== Fenster 7: Arbeit ===== -->
+  <section id="view-arbeit" class="view card">
+    <div class="view-header">
+      <h2>⚒️ Malochen</h2>
+      <span id="workRounds" class="total-pill"></span>
+    </div>
+    <div id="jailBanner"></div>
+    <div id="workStage" class="work-stage hidden"></div>
+    <div id="workResult" class="casino-result" aria-live="polite"></div>
+    <div id="jobList" class="job-list"></div>
+    <div id="inmateList"></div>
+    <p class="hint">Mit etwas Glück begehst du nebenbei Arbeitszeitbetrug: 50 Kirks extra.</p>
   </section>
 
   <!-- Neue Sorte hinzufügen (teilt sich die ganze Gruppe) -->
@@ -257,6 +271,7 @@
   <button class="navbtn active" data-view="koffein">⚡<span>Koffein</span></button>
   <button class="navbtn" data-view="bier">🍺<span>Bier</span></button>
   <button class="navbtn" data-view="casino">🎰<span>Casino</span></button>
+  <button class="navbtn" data-view="arbeit">⚒️<span>Arbeit</span></button>
   <button class="navbtn" data-view="verlauf">📜<span>Verlauf</span></button>
   <button class="navbtn" data-view="stats">📊<span>Stats</span></button>
 </nav>
@@ -271,5 +286,6 @@
 <script src="achievements.js"></script>
 <script src="casino-audio.js"></script>
 <script src="casino.js"></script>
+<script src="work.js"></script>
 </body>
 </html>
