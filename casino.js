@@ -2,6 +2,7 @@
 // Verdiente Kirks werden immer live aus den Einträgen berechnet, in Firestore
 // liegt pro Person nur der Saldo aus dem Casino (Gewinne minus Einsätze).
 const ML_PER_COIN = 250;
+const KIRKS_PER_ACHIEVEMENT = 3;
 const walletsRef = db.collection("groups").doc(groupId).collection("wallets");
 const casinoEventsRef = db.collection("groups").doc(groupId).collection("casinoEvents");
 const BIG_AMOUNT = 100;
@@ -34,53 +35,73 @@ function casinoInfo(person) {
   const stats = casinoStats[person] || {};
   const games = stats.games || {};
   const persons = getGroupPersons();
-  const balance = coinBalance(person);
+  const own = person === myName();
+  // Solange ein Spiel läuft, darf der schon gebuchte Gewinn nichts verraten.
+  const hidden = own ? hiddenPayout : 0;
+  const balance = coinBalance(person) - hidden;
   return {
     ...stats,
     games,
+    achievements: stats.achievements || [],
+    idle: !own || !(flipping || spinning || flight || (bj && !bj.over)),
     total: Object.values(games).reduce((a, b) => a + b, 0),
-    net: casinoNet?.[person] || 0,
+    net: (casinoNet?.[person] || 0) - hidden,
     balance: casinoNet ? balance : null,
     richest: !!casinoNet && balance > 0 && persons.length > 1 && persons.every((p) => coinBalance(p) <= balance),
   };
 }
 
 // Nach jedem Spiel: Zähler für die Erfolge fortschreiben und große Ergebnisse
-// im Verlauf melden (ab 100 Kirks, oder ab 20, wenn es mindestens die Hälfte
-// des vorherigen Guthabens war). extras = Zähler, die um 1 steigen.
-function recordGame(game, stake, payout, extras = [], cashedAt = 0) {
-  // Kurz warten, bis die Buchung im lokalen Kontostand angekommen ist.
-  setTimeout(() => {
-    const add = firebase.firestore.FieldValue.increment;
-    const diff = payout - stake;
-    const before = visibleBalance() - diff;
-    const old = casinoStats[myName()] || {};
-    const update = { person: myName(), games: { [game]: add(1) }, wagered: add(stake) };
+// im Verlauf melden (ab 100 Kirks, oder ab 20, wenn es mindestens die Hälfte des
+// Guthabens war). before = Guthaben vor dem Einsatz, extras = Zähler, die um 1 steigen.
+function recordGame(game, before, stake, payout, extras = [], cashedAt = 0) {
+  const add = firebase.firestore.FieldValue.increment;
+  const diff = payout - stake;
+  const old = casinoStats[myName()] || {};
+  const update = { person: myName(), games: { [game]: add(1) }, wagered: add(stake) };
 
-    if (diff) {
-      const won = diff > 0;
-      const [streak, best, other, biggest] = won
-        ? ["winStreak", "bestWinStreak", "lossStreak", "biggestWin"]
-        : ["lossStreak", "bestLossStreak", "winStreak", "biggestLoss"];
-      update[streak] = (old[streak] || 0) + 1;
-      update[best] = Math.max(old[best] || 0, update[streak]);
-      update[other] = 0;
-      update[biggest] = Math.max(old[biggest] || 0, Math.abs(diff));
-      if (stake >= 10 && stake === before) update[won ? "allInWins" : "allInLosses"] = add(1);
-    }
-    if (cashedAt) update.bestCashout = Math.max(old.bestCashout || 0, cashedAt);
-    if (new Date().getHours() < 4) update.nightGames = add(1);
-    for (const key of extras) update[key] = add(1);
-    walletsRef.doc(encodeURIComponent(myName())).set(update, { merge: true });
+  if (diff) {
+    const won = diff > 0;
+    const [streak, best, other, biggest] = won
+      ? ["winStreak", "bestWinStreak", "lossStreak", "biggestWin"]
+      : ["lossStreak", "bestLossStreak", "winStreak", "biggestLoss"];
+    update[streak] = (old[streak] || 0) + 1;
+    update[best] = Math.max(old[best] || 0, update[streak]);
+    update[other] = 0;
+    update[biggest] = Math.max(old[biggest] || 0, Math.abs(diff));
+    if (stake >= 10 && stake === before) update[won ? "allInWins" : "allInLosses"] = add(1);
+  }
+  if (cashedAt) update.bestCashout = Math.max(old.bestCashout || 0, cashedAt);
+  if (new Date().getHours() < 4) update.nightGames = add(1);
+  for (const key of extras) update[key] = add(1);
+  walletsRef.doc(encodeURIComponent(myName())).set(update, { merge: true });
 
-    const amount = Math.abs(diff);
-    if (amount < BIG_AMOUNT && (amount < BIG_SHARE_MIN || amount < before / 2)) return;
-    casinoEventsRef.add({ person: myName(), game, diff, timestamp: firebase.firestore.FieldValue.serverTimestamp() });
-  }, 300);
+  const amount = Math.abs(diff);
+  if (amount < BIG_AMOUNT && (amount < BIG_SHARE_MIN || amount < before / 2)) return;
+  casinoEventsRef.add({ person: myName(), game, diff, timestamp: firebase.firestore.FieldValue.serverTimestamp() });
+}
+
+function achievementCoins(person) {
+  const unlocked = new Set(casinoStats[person]?.achievements || []);
+  return ACHIEVEMENTS.filter((a) => unlocked.has(a.id)).length * KIRKS_PER_ACHIEVEMENT;
+}
+
+// Schreibt neu freigeschaltete Erfolge ins Konto, die Kirks dafür ergeben sich daraus.
+function creditAchievements(unlockedIds) {
+  if (!casinoNet) return;
+  const stored = new Set(casinoStats[myName()]?.achievements || []);
+  const fresh = ACHIEVEMENTS.filter((a) => unlockedIds.has(a.id) && !stored.has(a.id)).map((a) => a.id);
+  if (!fresh.length) return;
+  walletsRef.doc(encodeURIComponent(myName())).set(
+    { person: myName(), achievements: firebase.firestore.FieldValue.arrayUnion(...fresh) },
+    { merge: true }
+  );
+  const label = fresh.length === 1 ? "Erfolg" : `${fresh.length} Erfolge`;
+  showKirkToast(`${label}: ${kirks(fresh.length * KIRKS_PER_ACHIEVEMENT)} verdient!`);
 }
 
 function earnedCoins(person) {
-  return coinsFor(allEntries.filter((e) => e.person === person));
+  return coinsFor(allEntries.filter((e) => e.person === person)) + achievementCoins(person);
 }
 
 function coinsFor(mine) {
@@ -98,6 +119,9 @@ function visibleBalance() {
 }
 
 function bookCoins(amount) {
+  // Sofort lokal verbuchen, damit man denselben Kirk nicht zweimal setzen kann,
+  // bevor Firestore die Änderung zurückmeldet.
+  casinoNet[myName()] = (casinoNet[myName()] || 0) + amount;
   walletsRef.doc(encodeURIComponent(myName())).set(
     { person: myName(), net: firebase.firestore.FieldValue.increment(amount) },
     { merge: true }
@@ -118,12 +142,15 @@ function showEarnedKirks(entry) {
   const mine = allEntries.filter((e) => e.person === myName());
   const earned = coinsFor([...mine, entry]) - coinsFor(mine);
   if (!earned) return;
+  showKirkToast(`Du hast ${kirks(earned)} verdient!`);
+}
+
+function showKirkToast(text) {
   const toast = document.createElement("div");
   toast.className = "kirk-toast";
-  toast.setAttribute("role", "status");
-  toast.textContent = `🪙 Du hast ${kirks(earned)} verdient!`;
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 2800);
+  toast.textContent = "🪙 " + text;
+  document.getElementById("kirkToasts").appendChild(toast);
+  setTimeout(() => toast.remove(), 3200);
 }
 
 function renderCoins() {
@@ -207,6 +234,7 @@ function flipCoin(choice) {
   const stake = readStake(flipResult);
   if (!stake) return;
   flipping = true;
+  const before = visibleBalance();
   const side = randomInt(2) ? "Kopf" : "Zahl";
   const payout = side === choice ? stake * 2 : 0;
   hiddenPayout += payout;
@@ -226,7 +254,7 @@ function flipCoin(choice) {
       payout ? "win" : "lose"
     );
     celebrate(payout, stake);
-    recordGame("Coin Flip", stake, payout);
+    recordGame("Coin Flip", before, stake, payout);
   }, 1600);
 }
 
@@ -317,6 +345,7 @@ document.getElementById("rouletteSpinBtn").addEventListener("click", () => {
   if (!total) return showResult(rouletteResult, "Erst auf ein Feld setzen.", "lose");
   if (total > visibleBalance()) return showResult(rouletteResult, "So viele Kirks hast du nicht.", "lose");
   spinning = true;
+  const before = visibleBalance();
   const index = randomInt(WHEEL.length);
   const n = WHEEL[index];
   const payout = roulettePayout(rouletteBets, n);
@@ -339,7 +368,7 @@ document.getElementById("rouletteSpinBtn").addEventListener("click", () => {
     const outcome = diff > 0 ? `Gewinn: ${kirks(diff)}` : diff === 0 ? "Einsatz zurück." : `${kirks(-diff)} weg.`;
     showResult(rouletteResult, `${n} ${color}. ${outcome}`, diff > 0 ? "win" : diff < 0 ? "lose" : "");
     celebrate(payout, total);
-    recordGame("Roulette", total, payout, directHit);
+    recordGame("Roulette", before, total, payout, directHit);
   }, 4300);
 });
 
@@ -422,16 +451,17 @@ function finishBlackjack() {
   if (isBlackjack(bj.player)) extras.push("naturals");
   if (diff > 0 && bj.doubled) extras.push("doubleWins");
   if (diff > 0 && bj.player.length >= 5) extras.push("fiveCardWins");
-  recordGame("Blackjack", bj.stake, payout, extras);
+  recordGame("Blackjack", bj.before, bj.stake, payout, extras);
 }
 
 document.getElementById("bjDealBtn").addEventListener("click", () => {
   const stake = readStake(bjResult);
   if (!stake) return;
   // Einsatz sofort abbuchen, damit man eine schlechte Hand nicht wegladen kann.
+  const before = visibleBalance();
   bookCoins(-stake);
   const deck = newDeck();
-  bj = { deck, stake, over: false, player: [deck.pop(), deck.pop()], dealer: [deck.pop(), deck.pop()] };
+  bj = { deck, stake, before, over: false, player: [deck.pop(), deck.pop()], dealer: [deck.pop(), deck.pop()] };
   showResult(bjResult, `Einsatz: ${kirks(stake)}`);
   soundCards(4);
   if (isBlackjack(bj.player) || isBlackjack(bj.dealer)) finishBlackjack();
@@ -512,7 +542,7 @@ function planeFrame() {
 
 // cashedAt = Multiplikator beim Ausstieg, null = abgestürzt
 function endFlight(cashedAt) {
-  const { stake, crashAt } = flight;
+  const { stake, before, crashAt } = flight;
   flight = null;
   soundEngineStop();
   planeStartBtn.classList.remove("hidden");
@@ -532,7 +562,7 @@ function endFlight(cashedAt) {
     planeShape.classList.add("falling");
     planeShape.style.transform = `translate(${Math.min(280, x + 25)}px, 210px) rotate(80deg)`;
     showResult(planeResult, `Abgestürzt bei ${formatMultiplier(crashAt)}. ${kirks(stake)} weg.`, "lose");
-    recordGame("Flieger", stake, 0, crashAt === 1 ? ["instantCrashes"] : []);
+    recordGame("Flieger", before, stake, 0, crashAt === 1 ? ["instantCrashes"] : []);
     return;
   }
   const payout = Math.floor(stake * cashedAt);
@@ -544,17 +574,18 @@ function endFlight(cashedAt) {
     profit ? "win" : ""
   );
   celebrate(payout, stake);
-  recordGame("Flieger", stake, payout, [], cashedAt);
+  recordGame("Flieger", before, stake, payout, [], cashedAt);
 }
 
 planeStartBtn.addEventListener("click", () => {
   if (flight) return;
   const stake = readStake(planeResult);
   if (!stake) return;
+  const before = visibleBalance();
   bookCoins(-stake);
   planeSky.classList.remove("crashed");
   planeShape.classList.remove("falling");
-  flight = { stake, crashAt: randomCrashPoint(), startedAt: performance.now() };
+  flight = { stake, before, crashAt: randomCrashPoint(), startedAt: performance.now() };
   planeStartBtn.classList.add("hidden");
   planeCashBtn.classList.remove("hidden");
   showResult(planeResult, `Einsatz: ${kirks(stake)}`);

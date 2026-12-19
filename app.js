@@ -1369,6 +1369,7 @@ const ACHIEVEMENTS = [
   { id: "comeback", icon: "🔄", title: "Rückfall", desc: "Nach mindestens 7 Tagen Pause wieder zugeschlagen.", check: (m) => hasGapOfAtLeast(m, 7 * 24 * 60 * 60 * 1000) },
   {
     id: "regret",
+    ownDeviceOnly: true, // steht nur im localStorage dieses Geräts
     icon: "🏳️",
     title: "Reue",
     desc: "Einen eigenen Eintrag wieder gelöscht.",
@@ -1529,16 +1530,16 @@ function renderAchievements(viewPerson) {
 
   // "seen" = jemals unlocked (dauerhaft, auch wenn z.B. ein Rang-Achievement
   // später nicht mehr live zutrifft, bleibt die Trophäe trotzdem bestehen).
-  // Das liegt nur lokal auf dem eigenen Gerät, bei fremden Profilen zählt daher
-  // nur der Live-Stand, ohne Toast/Konfetti/Sound.
+  // Gespeichert ist das im Kirk-Konto der Person (für alle sichtbar) und
+  // zusätzlich lokal. Fremde Profile werden nur angezeigt, ohne Toast/Konfetti/Sound.
   const seenKey = "mt_seen_achv_" + person;
-  const seen = new Set(isOwnProfile ? JSON.parse(localStorage.getItem(seenKey) || "[]") : []);
+  const seen = new Set([...casino.achievements, ...(isOwnProfile ? JSON.parse(localStorage.getItem(seenKey) || "[]") : [])]);
   const isFirstRun = seen.size === 0; // keine Konfetti-Lawine beim ersten Laden alter Daten
   const newlyUnlocked = [];
   const cardsByGroup = {};
 
   for (const a of ACHIEVEMENTS) {
-    const liveTrue = a.check(mine, allEntries, casino);
+    const liveTrue = (isOwnProfile || !a.ownDeviceOnly) && a.check(mine, allEntries, casino);
     const unlocked = liveTrue || seen.has(a.id);
     if (liveTrue && !seen.has(a.id)) {
       newlyUnlocked.push(a);
@@ -1571,6 +1572,7 @@ function renderAchievements(viewPerson) {
 
   if (!isOwnProfile) return;
   localStorage.setItem(seenKey, JSON.stringify([...seen]));
+  if (mine.length) creditAchievements(seen);
 
   if (newlyUnlocked.length && !isFirstRun) {
     showAchvToast(newlyUnlocked[newlyUnlocked.length - 1], newlyUnlocked.length - 1);
