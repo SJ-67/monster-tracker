@@ -21,6 +21,7 @@ nameInput.value = localStorage.getItem("mt_name") || "";
 document.getElementById("saveNameBtn").addEventListener("click", () => {
   localStorage.setItem("mt_name", nameInput.value.trim());
   setupCard.classList.toggle("hidden", !!nameInput.value.trim());
+  renderCoins();
 });
 if (nameInput.value.trim()) setupCard.classList.add("hidden");
 
@@ -31,7 +32,7 @@ function myName() {
 }
 
 // ---------- Tab-Navigation (die "Fenster") ----------
-const views = ["koffein", "bier", "verlauf", "stats", "erfolge"];
+const views = ["koffein", "bier", "verlauf", "stats", "erfolge", "casino"];
 document.querySelectorAll(".navbtn").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
@@ -85,6 +86,7 @@ const shameRef = db.collection("groups").doc(groupId).collection("shame");
 const flavorsRef = db.collection("groups").doc(groupId).collection("flavors");
 
 let allEntries = [];
+let entriesLoaded = false;
 let allShame = [];
 let allCustomFlavors = [];
 
@@ -92,10 +94,12 @@ function listenToEntries() {
   entriesRef.orderBy("timestamp", "desc").onSnapshot(
     (snap) => {
       allEntries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      entriesLoaded = true;
       checkMissingDay();
       renderVerlauf();
       renderStats();
       renderAchievements(selectedStatsPerson || myName());
+      renderCoins();
     },
     (err) => {
       statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
@@ -512,7 +516,7 @@ document.getElementById("confirmAddBtn").addEventListener("click", () => {
   if (!typed) return;
   const known = pending.barcode ? findCatalogItem(pending.category, typed) : null;
   const product = known ? itemLabel(known) : typed;
-  entriesRef.add({
+  const entry = {
     person: myName(),
     category: pending.category,
     brand: known ? known.brand : pending.brand,
@@ -522,7 +526,9 @@ document.getElementById("confirmAddBtn").addEventListener("click", () => {
     barcode: pending.barcode,
     imageUrl: pending.imageUrl,
     timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-  });
+  };
+  showEarnedKirks(entry);
+  entriesRef.add(entry);
   if (pending.barcode) {
     productsRef.doc(pending.barcode).set({
       name: product,

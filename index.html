@@ -20,6 +20,7 @@
   <h1>⚡ Tracker</h1>
   <div class="topbar-right">
     <button id="soundToggle" class="group-badge sound-toggle" type="button">🔊</button>
+    <button id="coinBadge" class="group-badge coin-badge" type="button" aria-label="Casino öffnen">🪙 …</button>
     <div id="groupBadge" class="group-badge"></div>
   </div>
 </header>
@@ -104,6 +105,69 @@
     <div id="achievementsGrid" class="achv-grid"></div>
   </section>
 
+  <!-- ===== Fenster 6: Casino ===== -->
+  <section id="view-casino" class="view card">
+    <div class="view-header">
+      <h2>🎰 Casino</h2>
+      <div class="casino-balance">🪙 <span id="casinoBalance">…</span> Kirks</div>
+    </div>
+    <div class="chip-row" id="casinoTabs">
+      <button type="button" class="chip selected" data-game="roulette">Roulette</button>
+      <button type="button" class="chip" data-game="blackjack">Blackjack</button>
+      <button type="button" class="chip" data-game="flip">Coin Flip</button>
+    </div>
+    <div class="stake-row" id="stakeChips">
+      <label for="stakeInput">Einsatz</label>
+      <input type="number" id="stakeInput" min="1" step="1" value="5" inputmode="numeric">
+      <button type="button" class="chip" data-stake="1">1</button>
+      <button type="button" class="chip" data-stake="10">10</button>
+      <button type="button" class="chip" data-stake="100">100</button>
+      <button type="button" class="chip" id="allInBtn">All-in</button>
+    </div>
+
+    <div id="game-roulette" class="casino-game">
+      <div class="wheel-wrap"><div id="rouletteWheel" class="roulette-wheel"></div></div>
+      <div id="rouletteResult" class="casino-result" aria-live="polite"></div>
+      <div class="form-actions">
+        <button type="button" id="rouletteSpinBtn" class="btn primary">Drehen</button>
+        <button type="button" id="rouletteClearBtn" class="btn">Einsätze löschen</button>
+      </div>
+      <div id="rouletteTable" class="roulette-table"></div>
+    </div>
+
+    <div id="game-blackjack" class="casino-game hidden">
+      <div class="rank-title">Dealer <span id="bjDealerSum"></span></div>
+      <div id="bjDealer" class="card-row"></div>
+      <div class="rank-title">Du <span id="bjPlayerSum"></span></div>
+      <div id="bjPlayer" class="card-row"></div>
+      <div id="bjResult" class="casino-result" aria-live="polite">Blackjack zahlt 3:2, Dealer steht ab 17.</div>
+      <div class="form-actions">
+        <button type="button" id="bjDealBtn" class="btn primary">Karten geben</button>
+        <button type="button" id="bjHitBtn" class="btn primary">Karte</button>
+        <button type="button" id="bjStandBtn" class="btn">Stehen</button>
+        <button type="button" id="bjDoubleBtn" class="btn">Verdoppeln</button>
+      </div>
+    </div>
+
+    <div id="game-flip" class="casino-game hidden">
+      <div class="coin-stage">
+        <div id="flipCoin" class="flip-coin">
+          <div class="coin-face">⚡</div>
+          <div class="coin-face coin-tails">1</div>
+        </div>
+      </div>
+      <div id="flipResult" class="casino-result" aria-live="polite">Doppelt oder nichts.</div>
+      <div class="form-actions">
+        <button type="button" class="btn primary" data-flip="Kopf">⚡ Kopf</button>
+        <button type="button" class="btn primary" data-flip="Zahl">1 Zahl</button>
+      </div>
+    </div>
+
+    <h3 class="subhead">Reichste der Gruppe</h3>
+    <div id="richList"></div>
+    <p class="hint">1 Kirk pro 0,25 l Energy und pro Alkohol-Eintrag. Nur Spielgeld.</p>
+  </section>
+
   <!-- Neue Sorte hinzufügen (teilt sich die ganze Gruppe) -->
   <div id="addFlavorSheet" class="hidden sheet">
     <h3 id="addFlavorTitle">Neue Sorte</h3>
@@ -169,5 +233,6 @@
 <script src="firebase-config.js"></script>
 <script src="catalog.js"></script>
 <script src="app.js"></script>
+<script src="casino.js"></script>
 </body>
 </html>

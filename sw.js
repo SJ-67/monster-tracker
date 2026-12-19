@@ -1,5 +1,5 @@
-const CACHE = "monster-tracker-v3";
-const ASSETS = ["./", "index.html", "style.css", "app.js", "catalog.js", "manifest.json", "icon.svg"];
+const CACHE = "monster-tracker-v4";
+const ASSETS = ["./", "index.html", "style.css", "app.js", "catalog.js", "casino.js", "manifest.json", "icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
