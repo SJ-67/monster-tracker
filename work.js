@@ -50,9 +50,9 @@ function renderWork() {
   document.getElementById("workRounds").textContent = social ? "🧹 Sozialstunden" : `Noch ${left} von ${WORK_ROUNDS_PER_DAY} Runden`;
 
   document.getElementById("jailBanner").innerHTML = jailed
-    ? `<div class="jail-banner">🚔 Du sitzt im Knast, ${remainingTime(jail - now)}. Andere können dich für ${BAIL_COST} Kirks freikaufen. Bis dahin leistest du Sozialstunden.</div>`
+    ? `<div class="jail-banner">🚔 Du sitzt im Knast, ${remainingTime(jail - now)}. Andere können dich für ${BAIL_COST} Kirks freikaufen. Bis dahin leistest du Sozialstunden. <strong>Für Merz, Abi und die Ukraine!!</strong></div>`
     : !left && !activeJob
-      ? `<div class="social-banner">🧹 Deine ${WORK_ROUNDS_PER_DAY} bezahlten Runden sind durch. Ab jetzt leistest du Sozialstunden: kein Lohn, nur für die Gemeinschaft.</div>`
+      ? `<div class="social-banner">🧹 Deine ${WORK_ROUNDS_PER_DAY} bezahlten Runden sind durch. Ab jetzt leistest du Sozialstunden: kein Lohn. <strong>Für Merz, Abi und die Ukraine!!</strong></div>`
       : "";
 
   const blocked = !!activeJob || workStarting;
