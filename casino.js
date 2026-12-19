@@ -3,6 +3,9 @@
 // liegt pro Person nur der Saldo aus dem Casino (Gewinne minus Einsätze).
 const ML_PER_COIN = 250;
 const walletsRef = db.collection("groups").doc(groupId).collection("wallets");
+const casinoEventsRef = db.collection("groups").doc(groupId).collection("casinoEvents");
+const BIG_AMOUNT = 100;
+const BIG_SHARE_MIN = 20;
 let casinoNet = null; // null = noch nicht geladen
 // Schon gebuchter Gewinn, der erst nach der Animation sichtbar werden soll.
 let hiddenPayout = 0;
@@ -14,7 +17,23 @@ auth.onAuthStateChanged((user) => {
     snap.docs.forEach((d) => (casinoNet[d.data().person] = d.data().net));
     renderCoins();
   });
+  casinoEventsRef.orderBy("timestamp", "desc").limit(50).onSnapshot((snap) => {
+    allCasinoEvents = snap.docs.map((d) => d.data());
+    renderVerlauf();
+  });
 });
+
+// Meldet große Gewinne/Verluste im Verlauf für alle: ab 100 Kirks, oder ab 20,
+// wenn es mindestens die Hälfte des vorherigen Guthabens war.
+function reportBigResult(game, diff) {
+  // Kurz warten, bis die Buchung im lokalen Kontostand angekommen ist.
+  setTimeout(() => {
+    const amount = Math.abs(diff);
+    const before = visibleBalance() - diff;
+    if (amount < BIG_AMOUNT && (amount < BIG_SHARE_MIN || amount < before / 2)) return;
+    casinoEventsRef.add({ person: myName(), game, diff, timestamp: firebase.firestore.FieldValue.serverTimestamp() });
+  }, 300);
+}
 
 function earnedCoins(person) {
   return coinsFor(allEntries.filter((e) => e.person === person));
@@ -163,6 +182,7 @@ function flipCoin(choice) {
       payout ? "win" : "lose"
     );
     celebrate(payout, stake);
+    reportBigResult("Coin Flip", payout - stake);
   }, 1600);
 }
 
@@ -272,6 +292,7 @@ document.getElementById("rouletteSpinBtn").addEventListener("click", () => {
     const outcome = diff > 0 ? `Gewinn: ${kirks(diff)}` : diff === 0 ? "Einsatz zurück." : `${kirks(-diff)} weg.`;
     showResult(rouletteResult, `${n} ${color}. ${outcome}`, diff > 0 ? "win" : diff < 0 ? "lose" : "");
     celebrate(payout, total);
+    reportBigResult("Roulette", diff);
   }, 4300);
 });
 
@@ -349,6 +370,7 @@ function finishBlackjack() {
   showResult(bjResult, text, diff > 0 ? "win" : diff < 0 ? "lose" : "");
   renderBlackjack();
   celebrate(payout, bj.stake);
+  reportBigResult("Blackjack", diff);
 }
 
 document.getElementById("bjDealBtn").addEventListener("click", () => {
@@ -378,7 +400,118 @@ document.getElementById("bjDoubleBtn").addEventListener("click", () => {
   finishBlackjack();
 });
 
+// ---------- Flieger ----------
+const PLANE_GROWTH = 0.13; // 2x nach rund 5 s, 10x nach rund 18 s
+const PLANE_MAX = 1000;
+const planeSky = document.getElementById("planeSky");
+const planeShape = document.getElementById("planeShape");
+const planeResult = document.getElementById("planeResult");
+const planeStartBtn = document.getElementById("planeStartBtn");
+const planeCashBtn = document.getElementById("planeCashBtn");
+let flight = null; // { stake, crashAt, startedAt }
+let planeHistory = [];
+
+// Chance, mindestens x zu erreichen, ist 0,97/x. Bei jeder Ausstiegs-Strategie
+// behält das Haus damit im Schnitt 3 %, ähnlich wie beim Roulette.
+function randomCrashPoint() {
+  const u = (randomInt(1000000) + 1) / 1000000;
+  return Math.min(PLANE_MAX, Math.max(1, Math.floor(97 / u) / 100));
+}
+
+function planeMultiplierAt(seconds) {
+  return Math.floor(Math.exp(PLANE_GROWTH * seconds) * 100) / 100;
+}
+
+function formatMultiplier(x) {
+  return x.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "x";
+}
+
+function drawPlane(seconds) {
+  const span = Math.max(8, seconds);
+  const top = Math.max(1, Math.exp(PLANE_GROWTH * seconds) - 1);
+  const point = (s) => [20 + (s / span) * 245, 160 - ((Math.exp(PLANE_GROWTH * s) - 1) / top) * 120];
+  const points = Array.from({ length: 31 }, (_, i) => point((seconds * i) / 30));
+  document.getElementById("planeTrail").setAttribute("d", "M" + points.map((p) => p.map((v) => v.toFixed(1)).join(" ")).join(" L"));
+  const [x, y] = points[30];
+  const [px, py] = points[29];
+  const angle = seconds ? (Math.atan2(y - py, x - px) * 180) / Math.PI : 0;
+  planeShape.style.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`;
+  return [x, y];
+}
+
+function planeSeconds() {
+  return (performance.now() - flight.startedAt) / 1000;
+}
+
+function planeFrame() {
+  if (!flight) return;
+  const seconds = planeSeconds();
+  const multiplier = planeMultiplierAt(seconds);
+  if (multiplier >= flight.crashAt) return endFlight(null);
+  document.getElementById("planeMultiplier").textContent = formatMultiplier(multiplier);
+  planeCashBtn.textContent = `Aussteigen mit ${kirks(Math.floor(flight.stake * multiplier))}`;
+  drawPlane(seconds);
+  requestAnimationFrame(planeFrame);
+}
+
+// cashedAt = Multiplikator beim Ausstieg, null = abgestürzt
+function endFlight(cashedAt) {
+  const { stake, crashAt } = flight;
+  flight = null;
+  planeStartBtn.classList.remove("hidden");
+  planeCashBtn.classList.add("hidden");
+  document.getElementById("planeMultiplier").textContent = formatMultiplier(cashedAt ?? crashAt);
+
+  planeHistory = [crashAt, ...planeHistory].slice(0, 8);
+  document.getElementById("planeHistory").innerHTML = planeHistory
+    .map((x) => `<span class="${x >= 2 ? "high" : ""}">${formatMultiplier(x)}</span>`)
+    .join("");
+
+  if (cashedAt === null) {
+    const [x] = drawPlane(Math.log(crashAt) / PLANE_GROWTH);
+    planeSky.classList.add("crashed");
+    planeShape.getBoundingClientRect(); // Position festschreiben, damit der Sturz animiert wird
+    planeShape.classList.add("falling");
+    planeShape.style.transform = `translate(${Math.min(280, x + 25)}px, 210px) rotate(80deg)`;
+    showResult(planeResult, `Abgestürzt bei ${formatMultiplier(crashAt)}. ${kirks(stake)} weg.`, "lose");
+    reportBigResult("Flieger", -stake);
+    return;
+  }
+  const payout = Math.floor(stake * cashedAt);
+  bookCoins(payout);
+  const profit = payout - stake;
+  showResult(
+    planeResult,
+    `${profit ? `+${kirks(profit)}` : "Einsatz zurück"} bei ${formatMultiplier(cashedAt)}. Absturz wäre bei ${formatMultiplier(crashAt)} gewesen.`,
+    profit ? "win" : ""
+  );
+  celebrate(payout, stake);
+  reportBigResult("Flieger", profit);
+}
+
+planeStartBtn.addEventListener("click", () => {
+  if (flight) return;
+  const stake = readStake(planeResult);
+  if (!stake) return;
+  bookCoins(-stake);
+  planeSky.classList.remove("crashed");
+  planeShape.classList.remove("falling");
+  flight = { stake, crashAt: randomCrashPoint(), startedAt: performance.now() };
+  planeStartBtn.classList.add("hidden");
+  planeCashBtn.classList.remove("hidden");
+  showResult(planeResult, `Einsatz: ${kirks(stake)}`);
+  planeFrame();
+});
+
+planeCashBtn.addEventListener("click", () => {
+  if (!flight) return;
+  // Zeit neu messen: das zuletzt gezeichnete Bild kann älter sein als der Absturz.
+  const multiplier = planeMultiplierAt(planeSeconds());
+  endFlight(multiplier >= flight.crashAt ? null : multiplier);
+});
+
 buildRoulette();
 renderRouletteBets();
 renderBlackjack();
+drawPlane(0);
 renderCoins();

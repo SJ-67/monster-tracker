@@ -94,6 +94,7 @@ let liveEntries = null;
 let backfillEntries = null;
 let allShame = [];
 let allCustomFlavors = [];
+let allCasinoEvents = [];
 
 function expandBackfill({ person, times }) {
   return times.map((ms, i) => ({
@@ -802,6 +803,12 @@ function renderVerlauf() {
     }))
   );
 
+  items = items.concat(
+    allCasinoEvents
+      .filter((c) => c.timestamp)
+      .map((c) => ({ kind: "casino", data: c, day: c.timestamp.toDate().toDateString(), sortTime: c.timestamp.toDate().getTime() }))
+  );
+
   if (verlaufRange !== "all") {
     const days = parseInt(verlaufRange, 10);
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
@@ -842,6 +849,20 @@ function renderVerlauf() {
           <div>
             <div>🖕 ${escapeHtml(shameMessage(it.data.person, it.data.streak || 1))}</div>
             <div class="meta">Nichts eingetragen an diesem Tag.</div>
+          </div>
+        `;
+        ul.appendChild(li);
+        continue;
+      }
+
+      if (it.kind === "casino") {
+        const { person, game, diff, timestamp } = it.data;
+        const won = diff > 0;
+        li.className = "entry-item " + (won ? "casino-win-item" : "shame-item");
+        li.innerHTML = `
+          <div>
+            <div>${won ? "🤑" : "💸"} ${escapeHtml(person)} hat beim ${escapeHtml(game)} ${kirks(Math.abs(diff))} ${won ? "gewonnen!" : "verzockt."}</div>
+            <div class="meta">Casino · ${timestamp.toDate().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>
           </div>
         `;
         ul.appendChild(li);

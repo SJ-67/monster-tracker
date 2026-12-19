@@ -115,6 +115,7 @@
       <button type="button" class="chip selected" data-game="roulette">Roulette</button>
       <button type="button" class="chip" data-game="blackjack">Blackjack</button>
       <button type="button" class="chip" data-game="flip">Coin Flip</button>
+      <button type="button" class="chip" data-game="plane">Flieger</button>
     </div>
     <div class="stake-row" id="stakeChips">
       <label for="stakeInput">Einsatz</label>
@@ -161,6 +162,24 @@
         <button type="button" class="btn primary" data-flip="Kopf">⚡ Kopf</button>
         <button type="button" class="btn primary" data-flip="Zahl">1 Zahl</button>
       </div>
+    </div>
+
+    <div id="game-plane" class="casino-game hidden">
+      <div id="planeSky" class="plane-sky">
+        <div id="planeMultiplier" class="plane-multiplier">1,00x</div>
+        <svg viewBox="0 0 300 180" aria-hidden="true">
+          <path id="planeTrail" class="plane-trail" d=""></path>
+          <g id="planeShape" class="plane-shape">
+            <path d="M16 0 C13 -3 6 -3.5 0 -3.5 L-7 -13 L-11 -13 L-7 -3.5 L-13 -3 L-17 -8 L-20 -8 L-18 0 L-20 8 L-17 8 L-13 3 L-7 3.5 L-11 13 L-7 13 L0 3.5 C6 3.5 13 3 16 0 Z"></path>
+          </g>
+        </svg>
+      </div>
+      <div id="planeResult" class="casino-result" aria-live="polite">Steig aus, bevor der Flieger abstürzt.</div>
+      <div class="form-actions">
+        <button type="button" id="planeStartBtn" class="btn primary">Abheben</button>
+        <button type="button" id="planeCashBtn" class="btn primary plane-cash hidden">Aussteigen</button>
+      </div>
+      <div id="planeHistory" class="plane-history"></div>
     </div>
 
     <h3 class="subhead">Reichste der Gruppe</h3>
@@ -222,6 +241,7 @@
 <nav class="bottomnav">
   <button class="navbtn active" data-view="koffein">⚡<span>Koffein</span></button>
   <button class="navbtn" data-view="bier">🍺<span>Bier</span></button>
+  <button class="navbtn" data-view="casino">🎰<span>Casino</span></button>
   <button class="navbtn" data-view="verlauf">📜<span>Verlauf</span></button>
   <button class="navbtn" data-view="stats">📊<span>Stats</span></button>
 </nav>
