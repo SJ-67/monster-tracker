@@ -63,13 +63,13 @@
   <!-- ===== Fenster 2: Bier ===== -->
   <section id="view-bier" class="view card">
     <div class="view-header">
-      <h2>🍺 Bier</h2>
+      <h2>🍺 Alkohol</h2>
       <button class="btn scan-btn" data-scan-category="beer">📷 Scannen</button>
     </div>
     <div id="bierFavorites"></div>
     <div class="quickgrid" id="beerGrid"></div>
     <div id="beerCustomFlavors"></div>
-    <button type="button" id="addBeerFlavorBtn" class="chip ghost">➕ Neue Bier-Sorte</button>
+    <button type="button" id="addBeerFlavorBtn" class="chip ghost">➕ Neue Alkohol-Sorte</button>
   </section>
 
   <!-- ===== Fenster 3: Verlauf ===== -->
@@ -107,6 +107,10 @@
 
   <!-- ===== Fenster 6: Casino ===== -->
   <section id="view-casino" class="view card">
+    <div class="kirk-switch">
+      <button type="button" class="chip selected" data-switch="casino">🎰 Casino</button>
+      <button type="button" class="chip" data-switch="arbeit">⚒️ Arbeit</button>
+    </div>
     <div class="view-header">
       <h2>🎰 Casino</h2>
       <button type="button" id="musicToggle" class="chip ghost" aria-label="Casino-Musik">🎵 An</button>
@@ -202,6 +206,10 @@
 
   <!-- ===== Fenster 7: Arbeit ===== -->
   <section id="view-arbeit" class="view card">
+    <div class="kirk-switch">
+      <button type="button" class="chip" data-switch="casino">🎰 Casino</button>
+      <button type="button" class="chip selected" data-switch="arbeit">⚒️ Arbeit</button>
+    </div>
     <div class="view-header">
       <h2>⚒️ Malochen</h2>
       <span id="workRounds" class="total-pill"></span>
@@ -269,9 +277,8 @@
 
 <nav class="bottomnav">
   <button class="navbtn active" data-view="koffein">⚡<span>Koffein</span></button>
-  <button class="navbtn" data-view="bier">🍺<span>Bier</span></button>
-  <button class="navbtn" data-view="casino">🎰<span>Casino</span></button>
-  <button class="navbtn" data-view="arbeit">⚒️<span>Arbeit</span></button>
+  <button class="navbtn" data-view="bier">🍺<span>Alkohol</span></button>
+  <button class="navbtn" data-view="kirks">🪙<span>Kirks</span></button>
   <button class="navbtn" data-view="verlauf">📜<span>Verlauf</span></button>
   <button class="navbtn" data-view="stats">📊<span>Stats</span></button>
 </nav>

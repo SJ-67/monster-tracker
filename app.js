@@ -37,12 +37,23 @@ document.querySelectorAll(".navbtn").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
 
+// Casino und Arbeit teilen sich unten den Knopf "Kirks", der das zuletzt
+// benutzte der beiden Fenster öffnet.
+const KIRK_VIEWS = ["casino", "arbeit"];
+let lastKirkView = "casino";
+document.querySelectorAll("[data-switch]").forEach((btn) => {
+  btn.addEventListener("click", () => switchView(btn.dataset.switch));
+});
+
 function switchView(name) {
+  if (name === "kirks") name = lastKirkView;
+  const isKirkView = KIRK_VIEWS.includes(name);
+  if (isKirkView) lastKirkView = name;
   for (const v of views) {
     document.getElementById("view-" + v).classList.toggle("active", v === name);
   }
   document.querySelectorAll(".navbtn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === name);
+    b.classList.toggle("active", b.dataset.view === (isKirkView ? "kirks" : name));
   });
   updateCasinoAudio();
   if (name === "arbeit") renderWork();
@@ -478,7 +489,7 @@ function openAddFlavorSheet(category) {
     newFlavorCaffeineLabel.textContent = "Koffein gesamt pro Tasse (mg, optional)";
     newFlavorVolumeWrap.classList.add("hidden");
   } else {
-    addFlavorTitle.textContent = "Neue Bier-Sorte";
+    addFlavorTitle.textContent = "Neue Alkohol-Sorte";
     newFlavorBrandWrap.classList.add("hidden");
     newFlavorCaffeineWrap.classList.remove("hidden");
     newFlavorCaffeineLabel.textContent = "Alkohol in Vol.-% (optional, sonst 5)";
@@ -1042,7 +1053,7 @@ function renderStats() {
   content.appendChild(buildStatsBlock("Energy" + yearLabel, ["energy"], scoped, {}));
   content.appendChild(buildStatsBlock("Koffein gesamt" + yearLabel, ["energy", "coffee", "preworkout"], scoped, { showCaffeine: true, titleFn: koffeinTitle }));
   content.appendChild(buildEnergyPerDayBlock(scoped));
-  content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
+  content.appendChild(buildStatsBlock("Alkohol" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
   content.appendChild(buildAlcoholBlock(scoped, yearLabel));
   content.appendChild(buildProjectionBlock());
   content.appendChild(buildWorkBlock());
