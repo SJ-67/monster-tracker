@@ -16,6 +16,8 @@
 // ist hier die Schätzung nach Kategorie-Durchschnitt. Kleinere Abweichungen
 // zwischen Sorten/Chargen sind normal und für die Zwecke hier egal.
 //
+// match           = Namensteile, an denen gescannte Produkte erkannt werden.
+// barcodes        = feste Zuordnung, falls die Produktdatenbank einen falschen Namen hat.
 // defaultVolumeMl = wird ohne Auswahl direkt verwendet.
 // volumeOptions   = stattdessen Chips zur Auswahl (wenn Größe nicht feststeht).
 
@@ -26,20 +28,20 @@ const CATALOG = {
       caffeinePer100ml: 32,
       defaultVolumeMl: 500,
       flavors: [
-        { product: "Ultra Zero", icon: "🔵", color: "#2b6fd1", imageUrl: "assets/cans/ultra-zero.png" },
-        { product: "Ultra Paradise", icon: "🌴", color: "#1aa8a0", imageUrl: "assets/cans/ultra-paradise.png" },
-        { product: "Ultra Watermelon", icon: "🍉", color: "#e24b6b", imageUrl: "assets/cans/ultra-watermelon.png" },
-        { product: "Ultra Fiesta", icon: "🎉", color: "#e0a400", imageUrl: "assets/cans/ultra-fiesta.png" },
-        { product: "Ultra Peachy Keen", icon: "🍑", color: "#f0956f", imageUrl: "assets/cans/ultra-peachy-keen.png" },
-        { product: "Ultra Rosá", icon: "🌸", color: "#e87fb0", imageUrl: "assets/cans/ultra-rosa.png" },
-        { product: "Ultra Violet", icon: "🟣", color: "#8a4fd1" },
-        { product: "Ultra Gold", icon: "🟡", color: "#d4af00", imageUrl: "assets/cans/ultra-gold.png" },
-        { product: "Ultra Strawberry Dreams", icon: "🍓", color: "#e85d75", imageUrl: "assets/cans/ultra-strawberry-dreams.png" },
-        { product: "Pipeline Punch", icon: "🌺", color: "#f26a8d" },
-        { product: "Fantasy Ruby Red", icon: "💎", color: "#9b1b30", imageUrl: "assets/cans/fantasy-ruby-red.png" },
-        { product: "Lando Norris Zero Sugar (Yuzu Melon)", icon: "🏎️", color: "#d4af37", imageUrl: "assets/cans/lando-norris.png" },
-        { product: "Lewis Hamilton Zero Sugar (Peach Nectarine)", icon: "🏎️", color: "#00d2be", imageUrl: "assets/cans/top-speed.png" },
-        { product: "VR46 Zero Sugar", icon: "🏍️", color: "#f2c230", imageUrl: "assets/cans/vr46.png" },
+        { product: "Ultra Zero", match: ["ultra zero", "ultra white", "zero ultra"], icon: "🔵", color: "#2b6fd1", imageUrl: "assets/cans/ultra-zero.png" },
+        { product: "Ultra Paradise", match: ["paradise"], icon: "🌴", color: "#1aa8a0", imageUrl: "assets/cans/ultra-paradise.png" },
+        { product: "Ultra Watermelon", match: ["watermelon"], icon: "🍉", color: "#e24b6b", imageUrl: "assets/cans/ultra-watermelon.png" },
+        { product: "Ultra Fiesta", match: ["fiesta"], icon: "🎉", color: "#e0a400", imageUrl: "assets/cans/ultra-fiesta.png" },
+        { product: "Ultra Peachy Keen", match: ["peachy keen"], icon: "🍑", color: "#f0956f", imageUrl: "assets/cans/ultra-peachy-keen.png" },
+        { product: "Ultra Rosá", match: ["rosá", "ultra rosa"], icon: "🌸", color: "#e87fb0", imageUrl: "assets/cans/ultra-rosa.png" },
+        { product: "Ultra Violet", match: ["violet"], icon: "🟣", color: "#8a4fd1" },
+        { product: "Ultra Gold", match: ["ultra gold"], icon: "🟡", color: "#d4af00", imageUrl: "assets/cans/ultra-gold.png" },
+        { product: "Ultra Strawberry Dreams", match: ["strawberry dreams"], icon: "🍓", color: "#e85d75", imageUrl: "assets/cans/ultra-strawberry-dreams.png" },
+        { product: "Pipeline Punch", match: ["pipeline"], barcodes: ["5060517883607"], icon: "🌺", color: "#f26a8d", imageUrl: "assets/cans/pipeline-punch.png" },
+        { product: "Fantasy Ruby Red", match: ["ruby red"], icon: "💎", color: "#9b1b30", imageUrl: "assets/cans/fantasy-ruby-red.png" },
+        { product: "Lando Norris Zero Sugar (Yuzu Melon)", match: ["lando norris"], icon: "🏎️", color: "#d4af37", imageUrl: "assets/cans/lando-norris.png" },
+        { product: "Lewis Hamilton Zero Sugar (Peach Nectarine)", match: ["hamilton"], icon: "🏎️", color: "#00d2be", imageUrl: "assets/cans/top-speed.png" },
+        { product: "VR46 Zero Sugar", match: ["vr46", "vr 46", "the doctor"], icon: "🏍️", color: "#f2c230", imageUrl: "assets/cans/vr46.png" },
       ],
     },
     {

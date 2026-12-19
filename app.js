@@ -491,7 +491,7 @@ function openConfirmSheet(category, item) {
   confirmIcon.innerHTML = item.imageUrl
     ? `<img src="${item.imageUrl}" alt="" class="confirm-img">`
     : item.icon || "⚡";
-  confirmProductInput.value = item.custom ? "" : (item.product ? `${item.brand} ${item.product}` : item.brand);
+  confirmProductInput.value = item.custom ? "" : itemLabel(item);
   confirmProductInput.disabled = false;
   barcodeInfo.textContent = "";
 
@@ -508,12 +508,14 @@ document.getElementById("confirmCancelBtn").addEventListener("click", () => {
 
 document.getElementById("confirmAddBtn").addEventListener("click", () => {
   if (!pending) return;
-  const product = confirmProductInput.value.trim();
-  if (!product) return;
+  const typed = confirmProductInput.value.trim();
+  if (!typed) return;
+  const known = pending.barcode ? findCatalogItem(pending.category, typed) : null;
+  const product = known ? itemLabel(known) : typed;
   entriesRef.add({
     person: myName(),
     category: pending.category,
-    brand: pending.brand,
+    brand: known ? known.brand : pending.brand,
     product,
     volumeMl: pending.volumeMl,
     caffeineMg: pending.caffeineMg ?? null,
@@ -576,9 +578,39 @@ function stopScanner() {
   scannerWrap.classList.add("hidden");
 }
 
+function itemLabel(item) {
+  return item.product ? `${item.brand} ${item.product}` : item.brand;
+}
+
+// Ordnet einen gescannten Produktnamen der passenden Katalog-Sorte zu, damit
+// Scan und Kachel nicht als zwei verschiedene Sorten zählen.
+function findCatalogItem(category, name, barcode) {
+  if (category !== "energy") return null;
+  const items = flatEnergyItems();
+  const byBarcode = barcode && items.find((i) => i.barcodes?.includes(barcode));
+  if (byBarcode) return byBarcode;
+
+  const lower = (name || "").toLowerCase();
+  const bare = lower.replace(/\b(energy|drink|original)\b/g, "").replace(/\s+/g, " ").trim();
+  const byBrand = items.find((i) => (!i.product || i.product === "Original") && i.brand.toLowerCase() === bare);
+  if (byBrand) return byBrand;
+
+  if (CATALOG.energy.some((g) => g.brand !== "Monster" && lower.includes(g.brand.toLowerCase()))) return null;
+  const hits = items.filter((i) => i.match?.some((m) => lower.includes(m)));
+  // "Monster Ultra Zero Sugar Peachy Keen" enthält auch "ultra zero": die speziellere Sorte gewinnt.
+  return hits.find((i) => i.product !== "Ultra Zero") || hits[0] || null;
+}
+
 async function onScanSuccess(decodedText) {
   stopScanner();
   const { name, imageUrl, caffeinePer100ml } = await lookupProduct(decodedText);
+  const known = findCatalogItem(scanCategory, name, decodedText);
+  if (known) {
+    openConfirmSheet(scanCategory, known);
+    pending.barcode = decodedText;
+    barcodeInfo.textContent = "Barcode: " + decodedText;
+    return;
+  }
   pending = {
     category: scanCategory,
     brand: "",
@@ -630,7 +662,8 @@ async function lookupProduct(barcode) {
       // sonst per Markenname aus catalog.js schätzen.
       const caffeine100g = data.product.nutriments?.caffeine_100g;
       const name = data.product.product_name;
-      const fromOff = typeof caffeine100g === "number" ? Math.round(caffeine100g * 1000) : null;
+      // Ab 100mg/100ml wurde dort fast sicher der Wert der ganzen Dose eingetragen.
+      const fromOff = typeof caffeine100g === "number" && caffeine100g < 0.1 ? Math.round(caffeine100g * 1000) : null;
       return {
         name,
         imageUrl: data.product.image_front_small_url || data.product.image_url || null,
