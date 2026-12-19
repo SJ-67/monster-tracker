@@ -35,6 +35,7 @@ const CATALOG = {
         { product: "Ultra Violet", icon: "🟣", color: "#8a4fd1" },
         { product: "Ultra Gold", icon: "🟡", color: "#d4af00", imageUrl: "assets/cans/ultra-gold.png" },
         { product: "Ultra Strawberry Dreams", icon: "🍓", color: "#e85d75", imageUrl: "assets/cans/ultra-strawberry-dreams.png" },
+        { product: "Pipeline Punch", icon: "🌺", color: "#f26a8d" },
         { product: "Fantasy Ruby Red", icon: "💎", color: "#9b1b30", imageUrl: "assets/cans/fantasy-ruby-red.png" },
         { product: "Lando Norris Zero Sugar (Yuzu Melon)", icon: "🏎️", color: "#d4af37", imageUrl: "assets/cans/lando-norris.png" },
         { product: "Lewis Hamilton Zero Sugar (Peach Nectarine)", icon: "🏎️", color: "#00d2be", imageUrl: "assets/cans/top-speed.png" },
@@ -93,11 +94,17 @@ const CATALOG = {
     { brand: "Kaffee", product: "Cappuccino", icon: "☕", color: "#a97450", caffeineMg: 60 },
     { brand: "Sonstige", product: null, icon: "☕", color: "#444", custom: true, caffeineMg: 60 },
   ],
+  // Eigene Kategorie statt "energy", damit Portionen nicht als Dosen/Liter zählen.
+  preworkout: [
+    { brand: "Preworkout", product: null, icon: "💪", color: "#c0392b", caffeineMg: 200 },
+  ],
   beer: [
     { brand: "Bier", product: "Pils", icon: "🍺", color: "#d7a33c" },
     { brand: "Bier", product: "Weizen", icon: "🍺", color: "#e8c468" },
     { brand: "Bier", product: "Helles", icon: "🍺", color: "#e0b84c" },
     { brand: "Bier", product: "Radler", icon: "🍺", color: "#c7d13a" },
+    { brand: "Pennergranate", product: null, icon: "💣", color: "#8a8f98", defaultVolumeMl: 500 },
+    { brand: "Glühwein", product: null, icon: "🍷", color: "#8e2442", defaultVolumeMl: 200, volumeOptions: [200, 250, 300] },
     { brand: "Sonstige", product: null, icon: "🍺", color: "#444", custom: true },
   ],
 };

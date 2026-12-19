@@ -25,7 +25,9 @@ document.getElementById("saveNameBtn").addEventListener("click", () => {
 if (nameInput.value.trim()) setupCard.classList.add("hidden");
 
 function myName() {
-  return localStorage.getItem("mt_name") || "Anonym";
+  const name = localStorage.getItem("mt_name") || "Anonym";
+  // Ein Gerät ist noch als "julian" gespeichert, gehört aber zum Profil "Julian".
+  return name === "julian" ? "Julian" : name;
 }
 
 // ---------- Tab-Navigation (die "Fenster") ----------
@@ -268,6 +270,7 @@ function renderFavoritesSection(containerEl, categories) {
   const pool = [];
   if (categories.includes("energy")) for (const it of flatEnergyItems()) pool.push({ item: it, category: "energy" });
   if (categories.includes("coffee")) for (const it of CATALOG.coffee.filter((f) => !f.custom)) pool.push({ item: it, category: "coffee" });
+  if (categories.includes("preworkout")) for (const it of CATALOG.preworkout) pool.push({ item: it, category: "preworkout" });
   if (categories.includes("beer")) for (const it of CATALOG.beer.filter((f) => !f.custom)) pool.push({ item: it, category: "beer" });
   const favItems = pool.filter(({ item }) => favs.has(favKey(item)));
 
@@ -287,7 +290,11 @@ function renderFavoritesSection(containerEl, categories) {
 // Sektion pro Kategorie, damit sie nicht mit den vordefinierten CATALOG-Sorten
 // vermischt werden müssen.
 function renderCustomFlavorsSection(containerEl, category) {
-  const items = allCustomFlavors.filter((f) => f.category === category);
+  const builtIn = new Set(
+    [...flatEnergyItems(), ...CATALOG.preworkout, ...CATALOG.coffee, ...CATALOG.beer].map((i) => (i.product || i.brand).toLowerCase())
+  );
+  // Gruppensorten, die es inzwischen fest im Katalog gibt, nicht doppelt zeigen.
+  const items = allCustomFlavors.filter((f) => f.category === category && !builtIn.has(f.product.toLowerCase()));
   containerEl.innerHTML = "";
   if (!items.length) return;
   const heading = document.createElement("h3");
@@ -301,9 +308,10 @@ function renderCustomFlavorsSection(containerEl, category) {
 }
 
 function renderAllCatalog() {
-  renderFavoritesSection(document.getElementById("koffeinFavorites"), ["energy", "coffee"]);
+  renderFavoritesSection(document.getElementById("koffeinFavorites"), ["energy", "coffee", "preworkout"]);
   renderBrandSections(document.getElementById("energyBrands"), CATALOG.energy, "energy");
   renderCustomFlavorsSection(document.getElementById("energyCustomFlavors"), "energy");
+  renderGrid(document.getElementById("preworkoutGrid"), CATALOG.preworkout, "preworkout");
   renderGrid(document.getElementById("coffeeGrid"), CATALOG.coffee, "coffee");
   renderCustomFlavorsSection(document.getElementById("coffeeCustomFlavors"), "coffee");
   renderFavoritesSection(document.getElementById("bierFavorites"), ["beer"]);
@@ -644,7 +652,7 @@ document.querySelectorAll("#verlaufFilter .chip").forEach((btn) => {
 });
 
 function categoryIcon(category) {
-  return { energy: "⚡", coffee: "☕", beer: "🍺" }[category] || "•";
+  return { energy: "⚡", coffee: "☕", preworkout: "💪", beer: "🍺" }[category] || "•";
 }
 
 function formatDayLabel(dayString) {
@@ -800,7 +808,7 @@ function renderStats() {
   const scoped = entriesInStatsRange();
   const yearLabel = statsRange === "year" ? ` ${new Date().getFullYear()}` : " (All-Time)";
   content.appendChild(buildStatsBlock("Energy" + yearLabel, ["energy"], scoped, {}));
-  content.appendChild(buildStatsBlock("Koffein (Energy + Kaffee)" + yearLabel, ["energy", "coffee"], scoped, { showCaffeine: true, titleFn: koffeinTitle }));
+  content.appendChild(buildStatsBlock("Koffein gesamt" + yearLabel, ["energy", "coffee", "preworkout"], scoped, { showCaffeine: true, titleFn: koffeinTitle }));
   content.appendChild(buildEnergyPerDayBlock(scoped));
   content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
   content.appendChild(buildProjectionBlock());
