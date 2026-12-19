@@ -84,26 +84,58 @@ const entriesRef = db.collection("groups").doc(groupId).collection("entries");
 const productsRef = db.collection("groups").doc(groupId).collection("products");
 const shameRef = db.collection("groups").doc(groupId).collection("shame");
 const flavorsRef = db.collection("groups").doc(groupId).collection("flavors");
+// Nachgetragene Dosen: ein Dokument pro Person mit allen Zeitpunkten, weil
+// jedes einzelne Dokument beim Öffnen gegen das Firestore-Gratislimit zählt.
+const backfillRef = db.collection("groups").doc(groupId).collection("backfill");
 
 let allEntries = [];
 let entriesLoaded = false;
+let liveEntries = null;
+let backfillEntries = null;
 let allShame = [];
 let allCustomFlavors = [];
 
+function expandBackfill({ person, times }) {
+  return times.map((ms, i) => ({
+    id: `backfill-${person}-${i}`,
+    backfilled: true,
+    person,
+    category: "energy",
+    brand: "Monster",
+    product: "Monster",
+    volumeMl: 500,
+    caffeineMg: 160,
+    timestamp: firebase.firestore.Timestamp.fromMillis(ms),
+  }));
+}
+
+// Erst rechnen, wenn beides da ist: sonst würden kurz falsche Ränge gelten und
+// Rang-Erfolge dauerhaft freigeschaltet.
+function onEntriesChanged() {
+  if (!liveEntries || !backfillEntries) return;
+  allEntries = [...liveEntries, ...backfillEntries];
+  entriesLoaded = true;
+  checkMissingDay();
+  renderVerlauf();
+  renderStats();
+  renderAchievements(selectedStatsPerson || myName());
+  renderCoins();
+}
+
 function listenToEntries() {
+  const onSyncError = (err) => {
+    statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
+  };
+  backfillRef.onSnapshot((snap) => {
+    backfillEntries = snap.docs.flatMap((d) => expandBackfill(d.data()));
+    onEntriesChanged();
+  }, onSyncError);
   entriesRef.orderBy("timestamp", "desc").onSnapshot(
     (snap) => {
-      allEntries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      entriesLoaded = true;
-      checkMissingDay();
-      renderVerlauf();
-      renderStats();
-      renderAchievements(selectedStatsPerson || myName());
-      renderCoins();
+      liveEntries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onEntriesChanged();
     },
-    (err) => {
-      statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
-    }
+    onSyncError
   );
   shameRef.orderBy("timestamp", "desc").limit(200).onSnapshot((snap) => {
     allShame = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -826,7 +858,7 @@ function renderVerlauf() {
           <div class="meta">${escapeHtml(e.person)} · ${time}</div>
         </div>
       `;
-      if (e.person === myName()) {
+      if (e.person === myName() && !e.backfilled) {
         const delBtn = document.createElement("button");
         delBtn.textContent = "Löschen";
         delBtn.addEventListener("click", () => {
