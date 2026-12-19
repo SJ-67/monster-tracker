@@ -20,13 +20,17 @@ const FRAUD_LINES = [
 const JOBS = {
   pfand: { icon: "🍾", name: "Pfand sammeln", pay: "bis 2 Kirks", info: "30 Sekunden Dosen antippen, bevor ein anderer sie holt." },
   kippen: { icon: "🚬", name: "Kippen stopfen", pay: "1 bis 2 Kirks", info: "Halten zum Füllen, nach rechts wischen zum Stopfen." },
-  oma: { icon: "👵", name: "Enkeltrick", pay: "1 bis 8 Kirks", info: "Richtig antworten oder 2 Stunden Knast." },
+  oma: { icon: "👵", name: "Enkeltrick", pay: "1 bis 8 Kirks", info: "Richtig antworten oder 2 Stunden Knast.", socialInfo: "Richtig antworten, sonst fliegst du auf." },
 };
 
 const workStage = document.getElementById("workStage");
 const workResult = document.getElementById("workResult");
 let activeJob = null;
 let workStarting = false;
+// Sozialstunden: ohne bezahlte Runden (oder im Knast) unbezahlt weiterspielen.
+// Zählt nur als Sozialstunde, nicht für Lohn, Knast oder die anderen Erfolge.
+let unpaid = false;
+const wageText = (pay) => (unpaid ? "Lohn: ein feuchter Händedruck." : `+${kirks(pay)}`);
 
 const workOf = (person) => casinoStats[person]?.work || {};
 const dayKey = (ms) => new Date(ms).toLocaleDateString("sv-SE");
@@ -42,23 +46,27 @@ function renderWork() {
   const left = roundsLeft(now);
   const jail = jailedUntil(myName());
   const jailed = jail > now;
-  document.getElementById("workRounds").textContent = `Noch ${left} von ${WORK_ROUNDS_PER_DAY} Runden`;
+  const social = activeJob ? unpaid : jailed || !left;
+  document.getElementById("workRounds").textContent = social ? "🧹 Sozialstunden" : `Noch ${left} von ${WORK_ROUNDS_PER_DAY} Runden`;
 
   document.getElementById("jailBanner").innerHTML = jailed
-    ? `<div class="jail-banner">🚔 Du sitzt im Knast, ${remainingTime(jail - now)}. Andere können dich für ${BAIL_COST} Kirks freikaufen.</div>`
-    : "";
+    ? `<div class="jail-banner">🚔 Du sitzt im Knast, ${remainingTime(jail - now)}. Andere können dich für ${BAIL_COST} Kirks freikaufen. Bis dahin leistest du Sozialstunden.</div>`
+    : !left && !activeJob
+      ? `<div class="social-banner">🧹 Deine ${WORK_ROUNDS_PER_DAY} bezahlten Runden sind durch. Ab jetzt leistest du Sozialstunden: kein Lohn, nur für die Gemeinschaft.</div>`
+      : "";
 
-  const blocked = jailed || !left || !!activeJob || workStarting;
+  const blocked = !!activeJob || workStarting;
   document.getElementById("jobList").innerHTML = Object.entries(JOBS)
     .map(
       ([id, job]) => `<button type="button" class="job-card" data-job="${id}" ${blocked ? "disabled" : ""}>
         <span class="job-icon">${job.icon}</span>
-        <span class="job-text"><strong>${job.name}</strong><small>${job.info}</small></span>
-        <span class="job-pay">${job.pay}</span>
+        <span class="job-text"><strong>${job.name}</strong><small>${(social && job.socialInfo) || job.info}</small></span>
+        <span class="job-pay">${social ? "unbezahlt" : job.pay}</span>
       </button>`
     )
     .join("");
   document.getElementById("jobList").classList.toggle("hidden", !!activeJob);
+  document.getElementById("fraudHint").classList.toggle("hidden", social);
 
   document.getElementById("inmateList").innerHTML = getGroupPersons()
     .filter((p) => p !== myName() && jailedUntil(p) > now)
@@ -95,15 +103,16 @@ async function startJob(id) {
   renderWork();
   try {
     const now = await serverNow();
-    if (jailedUntil(myName()) > now) throw new Error("Du sitzt noch im Knast.");
-    if (!roundsLeft(now)) throw new Error("Feierabend! Morgen geht's weiter.");
-    // Runde sofort verbrauchen, damit Neuladen keinen neuen Versuch gibt.
-    const day = dayKey(now);
-    const rounds = workOf(myName()).day === day ? (workOf(myName()).rounds || 0) + 1 : 1;
-    walletsRef.doc(encodeURIComponent(myName())).set(
-      { person: myName(), net: firebase.firestore.FieldValue.increment(0), work: { day, rounds } },
-      { merge: true }
-    );
+    unpaid = jailedUntil(myName()) > now || !roundsLeft(now);
+    if (!unpaid) {
+      // Runde sofort verbrauchen, damit Neuladen keinen neuen Versuch gibt.
+      const day = dayKey(now);
+      const rounds = workOf(myName()).day === day ? (workOf(myName()).rounds || 0) + 1 : 1;
+      walletsRef.doc(encodeURIComponent(myName())).set(
+        { person: myName(), net: firebase.firestore.FieldValue.increment(0), work: { day, rounds } },
+        { merge: true }
+      );
+    }
     activeJob = id;
     showResult(workResult, "");
     workStage.classList.remove("hidden");
@@ -120,6 +129,14 @@ function finishJob({ pay, text, counters, best, jailUntil }) {
   activeJob = null;
   workStage.classList.add("hidden");
   workStage.innerHTML = "";
+
+  if (unpaid) {
+    saveWork({ counters: { social: 1 } });
+    showResult(workResult, text, pay ? "win" : "lose");
+    if (pay) soundWin(false);
+    else soundLose();
+    return renderWork();
+  }
 
   const fraud = randomInt(1000) < FRAUD_CHANCE;
   const total = pay + (fraud ? FRAUD_PAY : 0);
@@ -234,7 +251,7 @@ function playPfand() {
       text:
         `${collected} von ${PFAND_CANS} Dosen gesammelt` +
         (rejected ? `, ${rejected} hat der Automat wieder ausgespuckt` : "") +
-        `. ${pay ? `+${kirks(pay)}.` : "Das reicht für keinen Kirk."}` +
+        `. ${pay ? wageText(pay) : "Das war nichts."}` +
         (top ? ` Die meisten (${top[1]}) waren von ${top[0]}.` : ""),
       counters: { cans: paid },
       best: { bestCans: collected },
@@ -296,7 +313,7 @@ function playKippen() {
       finishJob({
         pay,
         text: full
-          ? `Schachtel voll${broken ? `, ${broken} Hülsen kaputt` : ", komplett fehlerfrei"}! +${kirks(pay)}`
+          ? `Schachtel voll${broken ? `, ${broken} Hülsen kaputt` : ", komplett fehlerfrei"}! ${wageText(pay)}`
           : `${MAX_BROKEN} Hülsen kaputt, der Chef schickt dich nach Hause. ${done} Kippen geschafft.`,
         counters: { cigs: done, packs: full ? 1 : 0, perfectPacks: full && !broken ? 1 : 0 },
       });
@@ -434,7 +451,7 @@ function playOma(startedAt) {
     const { pay } = OMA_STAGES[stage - 1];
     finishJob({
       pay,
-      text: stage === OMA_STAGES.length ? `${oma.name} komplett um den Finger gewickelt! +${kirks(pay)}` : `Rechtzeitig aufgelegt. +${kirks(pay)}`,
+      text: stage === OMA_STAGES.length ? `${oma.name} komplett um den Finger gewickelt! ${wageText(pay)}` : `Rechtzeitig aufgelegt. ${wageText(pay)}`,
       counters: { omaWins: 1, omaMax: stage === OMA_STAGES.length ? 1 : 0 },
       best: { bestOma: stage },
     });
@@ -448,12 +465,12 @@ function playOma(startedAt) {
     setTimeout(() => {
       finishJob({
         pay: 0,
-        text: "👮 Aufgeflogen! 2 Stunden Knast, kein Lohn.",
+        text: unpaid ? "👮 Aufgeflogen! Zur Strafe gibt es noch mehr Sozialstunden." : "👮 Aufgeflogen! 2 Stunden Knast, kein Lohn.",
         counters: { jails: 1 },
         best: { bestOma: stage },
         jailUntil: startedAt + (performance.now() - t0) + JAIL_MS,
       });
-      reportWork("👮", `wurde beim Enkeltrick erwischt. ${oma.name} hat die Polizei gerufen.`, false);
+      if (!unpaid) reportWork("👮", `wurde beim Enkeltrick erwischt. ${oma.name} hat die Polizei gerufen.`, false);
     }, 1800);
   };
 
@@ -461,10 +478,10 @@ function playOma(startedAt) {
     const [question, right, ...wrong] = oma.talk[stage];
     const { pay, risk } = OMA_STAGES[stage];
     say(question, "oma");
-    document.getElementById("omaRisk").textContent = `Stufe ${stage + 1}: ${kirks(pay)} · Misstrauen ${risk} %`;
+    document.getElementById("omaRisk").textContent = `Stufe ${stage + 1}${unpaid ? "" : `: ${kirks(pay)}`} · Misstrauen ${risk} %`;
     document.getElementById("omaRiskFill").style.width = risk + "%";
     hangUp.classList.toggle("hidden", !stage);
-    if (stage) hangUp.textContent = `Auflegen und ${kirks(OMA_STAGES[stage - 1].pay)} nehmen`;
+    if (stage) hangUp.textContent = unpaid ? "Rechtzeitig auflegen" : `Auflegen und ${kirks(OMA_STAGES[stage - 1].pay)} nehmen`;
     answers.innerHTML = "";
     for (const text of shuffled([right, ...wrong])) {
       const btn = document.createElement("button");
@@ -513,6 +530,7 @@ function buildWorkBlock() {
     ${ranking("Gesammelte Pfanddosen", "cans", formatCoins)}
     ${ranking("Gestopfte Kippen", "cigs", formatCoins)}
     ${ranking("Arbeitszeitbetrug", "fraud", (n) => n + "x")}
+    ${ranking("Sozialstunden", "social", formatCoins)}
     ${ranking("Im Knast", "jails", (n) => n + "x")}
   `;
   return wrap;
