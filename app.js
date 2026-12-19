@@ -93,8 +93,14 @@ const flavorsRef = db.collection("groups").doc(groupId).collection("flavors");
 // jedes einzelne Dokument beim Öffnen gegen das Firestore-Gratislimit zählt.
 const backfillRef = db.collection("groups").doc(groupId).collection("backfill");
 
+// Zusammengepackte alte Monate, siehe archiveOldMonths().
+const archiveRef = db.collection("groups").doc(groupId).collection("archive");
+
 let allEntries = [];
 let entriesLoaded = false;
+let archiveDocs = null; // [{ id, kind, savedAt, items }]
+let liveShame = [];
+let archiveUnconfirmed = false; // Archiv enthält Änderungen, die der Server noch nicht bestätigt hat
 let liveEntries = null;
 let backfillEntries = null;
 let allShame = [];
@@ -115,11 +121,73 @@ function expandBackfill({ person, times }) {
   }));
 }
 
-// Erst rechnen, wenn beides da ist: sonst würden kurz falsche Ränge gelten und
+// ---------- Archiv: alte Monate zu je einem Dokument zusammenpacken ----------
+// Spart Lesezugriffe, weil sonst jeder Eintrag bei jedem Öffnen einzeln zählt.
+// Läuft in zwei Schritten mit einem Tag Abstand: erst kopieren, später die
+// Einzeldokumente löschen. So fehlt nie etwas, auch wenn Handys zwischendurch
+// offline sind. Doppelte filtert mergeArchive() über die ID raus.
+const ARCHIVE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const ARCHIVE_DELETE_DELAY_MS = 24 * 60 * 60 * 1000;
+
+function archiveKey(kind, item) {
+  const d = item.timestamp.toDate();
+  if (Date.now() - new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() < ARCHIVE_GRACE_MS) return null;
+  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return kind === "entries" ? `${kind}_${month}_${encodeURIComponent(item.person)}` : `${kind}_${month}`;
+}
+
+function packItem({ id, imageUrl, timestamp, ...rest }) {
+  return JSON.stringify({ ...rest, timestamp: timestamp.toMillis() });
+}
+
+function mergeArchive(kind, live) {
+  const archived = archiveDocs
+    .filter((doc) => doc.kind === kind)
+    .flatMap((doc) =>
+      Object.entries(doc.items).map(([id, json]) => {
+        const item = JSON.parse(json);
+        return { ...item, id, archived: true, timestamp: firebase.firestore.Timestamp.fromMillis(item.timestamp) };
+      })
+    );
+  const ids = new Set(archived.map((item) => item.id));
+  return [...live.filter((item) => !ids.has(item.id)), ...archived];
+}
+
+let archiving = false;
+async function archiveOldMonths() {
+  if (archiving || archiveUnconfirmed || !liveEntries || !archiveDocs || !navigator.onLine) return;
+  archiving = true;
+  try {
+    for (const [kind, ref, live] of [["entries", entriesRef, liveEntries], ["shame", shameRef, liveShame]]) {
+      const missing = {};
+      const deletable = [];
+      for (const item of live) {
+        const key = item.timestamp && archiveKey(kind, item);
+        if (!key) continue;
+        const doc = archiveDocs.find((d) => d.id === key);
+        if (!doc?.items[item.id]) (missing[key] ||= {})[item.id] = packItem(item);
+        else if (Date.now() - doc.savedAt > ARCHIVE_DELETE_DELAY_MS) deletable.push(item.id);
+      }
+      for (const [key, items] of Object.entries(missing)) {
+        await archiveRef.doc(key).set({ kind, savedAt: Date.now(), items }, { merge: true });
+      }
+      for (let i = 0; i < deletable.length; i += 400) {
+        const batch = db.batch();
+        deletable.slice(i, i + 400).forEach((id) => batch.delete(ref.doc(id)));
+        await batch.commit();
+      }
+    }
+  } catch (e) {
+    // Offline oder Tageslimit erreicht -> beim nächsten Öffnen nochmal
+  }
+  archiving = false;
+}
+
+// Erst rechnen, wenn alles da ist: sonst würden kurz falsche Ränge gelten und
 // Rang-Erfolge dauerhaft freigeschaltet.
 function onEntriesChanged() {
-  if (!liveEntries || !backfillEntries) return;
-  allEntries = [...liveEntries, ...backfillEntries];
+  if (!liveEntries || !backfillEntries || !archiveDocs) return;
+  allEntries = [...mergeArchive("entries", liveEntries), ...backfillEntries];
   entriesLoaded = true;
   checkMissingDay();
   renderVerlauf();
@@ -132,6 +200,18 @@ function listenToEntries() {
   const onSyncError = (err) => {
     statusBar.textContent = navigator.onLine ? "Sync-Fehler: " + err.message : "Offline – zeige letzten Stand";
   };
+  const onShameChanged = () => {
+    if (archiveDocs) allShame = mergeArchive("shame", liveShame);
+    renderVerlauf();
+  };
+  archiveRef.onSnapshot((snap) => {
+    archiveDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    archiveUnconfirmed = snap.metadata.hasPendingWrites;
+    onShameChanged();
+    onEntriesChanged();
+  }, onSyncError);
+  // Erst aufräumen, wenn nach dem Öffnen alles in Ruhe geladen ist.
+  setTimeout(archiveOldMonths, 15000);
   backfillRef.onSnapshot((snap) => {
     backfillEntries = snap.docs.flatMap((d) => expandBackfill(d.data()));
     onEntriesChanged();
@@ -144,8 +224,8 @@ function listenToEntries() {
     onSyncError
   );
   shameRef.orderBy("timestamp", "desc").limit(200).onSnapshot((snap) => {
-    allShame = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderVerlauf();
+    liveShame = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    onShameChanged();
   });
   flavorsRef.onSnapshot((snap) => {
     allCustomFlavors = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -884,7 +964,7 @@ function renderVerlauf() {
           <div class="meta">${escapeHtml(e.person)} · ${time}</div>
         </div>
       `;
-      if (e.person === myName() && !e.backfilled) {
+      if (e.person === myName() && !e.backfilled && !e.archived) {
         const delBtn = document.createElement("button");
         delBtn.textContent = "Löschen";
         delBtn.addEventListener("click", () => {
@@ -1525,6 +1605,8 @@ function showAchvToast(achv, more) {
 function renderAchievements(viewPerson) {
   const person = viewPerson || myName();
   const isOwnProfile = person === myName();
+  // Ergebnis ist schon gespeichert, soll aber erst nach der Animation sichtbar sein.
+  if (isOwnProfile && resultHidden()) return;
   const mine = allEntries.filter((e) => e.person === person);
   const casino = casinoInfo(person);
 
