@@ -7,6 +7,7 @@ const casinoEventsRef = db.collection("groups").doc(groupId).collection("casinoE
 const BIG_AMOUNT = 100;
 const BIG_SHARE_MIN = 20;
 let casinoNet = null; // null = noch nicht geladen
+let casinoStats = {}; // Zähler pro Person für die Casino-Erfolge
 // Schon gebuchter Gewinn, der erst nach der Animation sichtbar werden soll.
 let hiddenPayout = 0;
 
@@ -14,8 +15,14 @@ auth.onAuthStateChanged((user) => {
   if (!user) return;
   walletsRef.onSnapshot((snap) => {
     casinoNet = {};
-    snap.docs.forEach((d) => (casinoNet[d.data().person] = d.data().net));
+    casinoStats = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      casinoNet[data.person] = data.net;
+      casinoStats[data.person] = data;
+    }
     renderCoins();
+    if (entriesLoaded) renderAchievements(selectedStatsPerson || myName());
   });
   casinoEventsRef.orderBy("timestamp", "desc").limit(50).onSnapshot((snap) => {
     allCasinoEvents = snap.docs.map((d) => d.data());
@@ -23,13 +30,50 @@ auth.onAuthStateChanged((user) => {
   });
 });
 
-// Meldet große Gewinne/Verluste im Verlauf für alle: ab 100 Kirks, oder ab 20,
-// wenn es mindestens die Hälfte des vorherigen Guthabens war.
-function reportBigResult(game, diff) {
+function casinoInfo(person) {
+  const stats = casinoStats[person] || {};
+  const games = stats.games || {};
+  const persons = getGroupPersons();
+  const balance = coinBalance(person);
+  return {
+    ...stats,
+    games,
+    total: Object.values(games).reduce((a, b) => a + b, 0),
+    net: casinoNet?.[person] || 0,
+    balance: casinoNet ? balance : null,
+    richest: !!casinoNet && balance > 0 && persons.length > 1 && persons.every((p) => coinBalance(p) <= balance),
+  };
+}
+
+// Nach jedem Spiel: Zähler für die Erfolge fortschreiben und große Ergebnisse
+// im Verlauf melden (ab 100 Kirks, oder ab 20, wenn es mindestens die Hälfte
+// des vorherigen Guthabens war). extras = Zähler, die um 1 steigen.
+function recordGame(game, stake, payout, extras = [], cashedAt = 0) {
   // Kurz warten, bis die Buchung im lokalen Kontostand angekommen ist.
   setTimeout(() => {
-    const amount = Math.abs(diff);
+    const add = firebase.firestore.FieldValue.increment;
+    const diff = payout - stake;
     const before = visibleBalance() - diff;
+    const old = casinoStats[myName()] || {};
+    const update = { person: myName(), games: { [game]: add(1) }, wagered: add(stake) };
+
+    if (diff) {
+      const won = diff > 0;
+      const [streak, best, other, biggest] = won
+        ? ["winStreak", "bestWinStreak", "lossStreak", "biggestWin"]
+        : ["lossStreak", "bestLossStreak", "winStreak", "biggestLoss"];
+      update[streak] = (old[streak] || 0) + 1;
+      update[best] = Math.max(old[best] || 0, update[streak]);
+      update[other] = 0;
+      update[biggest] = Math.max(old[biggest] || 0, Math.abs(diff));
+      if (stake >= 10 && stake === before) update[won ? "allInWins" : "allInLosses"] = add(1);
+    }
+    if (cashedAt) update.bestCashout = Math.max(old.bestCashout || 0, cashedAt);
+    if (new Date().getHours() < 4) update.nightGames = add(1);
+    for (const key of extras) update[key] = add(1);
+    walletsRef.doc(encodeURIComponent(myName())).set(update, { merge: true });
+
+    const amount = Math.abs(diff);
     if (amount < BIG_AMOUNT && (amount < BIG_SHARE_MIN || amount < before / 2)) return;
     casinoEventsRef.add({ person: myName(), game, diff, timestamp: firebase.firestore.FieldValue.serverTimestamp() });
   }, 300);
@@ -138,12 +182,11 @@ function showResult(el, text, kind = "") {
 }
 
 function celebrate(payout, stake) {
-  if (payout <= stake) return;
-  playDing();
-  if (payout >= stake * 10) {
-    spawnConfetti();
-    playAirhorn();
-  }
+  if (payout < stake) return soundLose();
+  if (payout === stake) return;
+  const big = payout >= stake * 10;
+  soundWin(big);
+  if (big) spawnConfetti();
 }
 
 document.querySelectorAll("#casinoTabs .chip").forEach((btn) => {
@@ -169,6 +212,7 @@ function flipCoin(choice) {
   hiddenPayout += payout;
   bookCoins(payout - stake);
   showResult(flipResult, "…");
+  soundCoinFlip(1.5);
 
   coinTurns = (Math.ceil(coinTurns / 360) + 5) * 360 + (side === "Zahl" ? 180 : 0);
   coinEl.style.transform = `rotateY(${coinTurns}deg)`;
@@ -182,7 +226,7 @@ function flipCoin(choice) {
       payout ? "win" : "lose"
     );
     celebrate(payout, stake);
-    reportBigResult("Coin Flip", payout - stake);
+    recordGame("Coin Flip", stake, payout);
   }, 1600);
 }
 
@@ -238,6 +282,7 @@ function buildRoulette() {
       if (!stake) return;
       rouletteBets[btn.dataset.bet] = (rouletteBets[btn.dataset.bet] || 0) + stake;
       renderRouletteBets();
+      soundChip();
     });
   });
 }
@@ -278,12 +323,14 @@ document.getElementById("rouletteSpinBtn").addEventListener("click", () => {
   hiddenPayout += payout;
   bookCoins(payout - total);
   showResult(rouletteResult, "Nichts geht mehr …");
+  soundRouletteSpin(4.2);
 
   wheelAngle = (Math.ceil(wheelAngle / 360) + 5) * 360 - index * (360 / WHEEL.length);
   wheelEl.style.transform = `rotate(${wheelAngle}deg)`;
   setTimeout(() => {
     spinning = false;
     hiddenPayout -= payout;
+    const directHit = rouletteBets[n] ? ["directHits", ...(n === 0 ? ["zeroHits"] : [])] : [];
     rouletteBets = {};
     renderRouletteBets();
     renderCoins();
@@ -292,7 +339,7 @@ document.getElementById("rouletteSpinBtn").addEventListener("click", () => {
     const outcome = diff > 0 ? `Gewinn: ${kirks(diff)}` : diff === 0 ? "Einsatz zurück." : `${kirks(-diff)} weg.`;
     showResult(rouletteResult, `${n} ${color}. ${outcome}`, diff > 0 ? "win" : diff < 0 ? "lose" : "");
     celebrate(payout, total);
-    reportBigResult("Roulette", diff);
+    recordGame("Roulette", total, payout, directHit);
   }, 4300);
 });
 
@@ -357,6 +404,7 @@ function finishBlackjack() {
   const p = handValue(bj.player);
   if (p <= 21 && !isBlackjack(bj.player)) {
     while (handValue(bj.dealer) < 17) bj.dealer.push(bj.deck.pop());
+    soundCards(bj.dealer.length - 1);
   }
   bj.over = true;
   const payout = blackjackPayout(bj.player, bj.dealer, bj.stake);
@@ -370,7 +418,11 @@ function finishBlackjack() {
   showResult(bjResult, text, diff > 0 ? "win" : diff < 0 ? "lose" : "");
   renderBlackjack();
   celebrate(payout, bj.stake);
-  reportBigResult("Blackjack", diff);
+  const extras = [];
+  if (isBlackjack(bj.player)) extras.push("naturals");
+  if (diff > 0 && bj.doubled) extras.push("doubleWins");
+  if (diff > 0 && bj.player.length >= 5) extras.push("fiveCardWins");
+  recordGame("Blackjack", bj.stake, payout, extras);
 }
 
 document.getElementById("bjDealBtn").addEventListener("click", () => {
@@ -381,12 +433,14 @@ document.getElementById("bjDealBtn").addEventListener("click", () => {
   const deck = newDeck();
   bj = { deck, stake, over: false, player: [deck.pop(), deck.pop()], dealer: [deck.pop(), deck.pop()] };
   showResult(bjResult, `Einsatz: ${kirks(stake)}`);
+  soundCards(4);
   if (isBlackjack(bj.player) || isBlackjack(bj.dealer)) finishBlackjack();
   else renderBlackjack();
 });
 
 document.getElementById("bjHitBtn").addEventListener("click", () => {
   bj.player.push(bj.deck.pop());
+  soundCards(1);
   if (handValue(bj.player) >= 21) finishBlackjack();
   else renderBlackjack();
 });
@@ -396,6 +450,7 @@ document.getElementById("bjStandBtn").addEventListener("click", finishBlackjack)
 document.getElementById("bjDoubleBtn").addEventListener("click", () => {
   bookCoins(-bj.stake);
   bj.stake *= 2;
+  bj.doubled = true;
   bj.player.push(bj.deck.pop());
   finishBlackjack();
 });
@@ -449,6 +504,7 @@ function planeFrame() {
   const multiplier = planeMultiplierAt(seconds);
   if (multiplier >= flight.crashAt) return endFlight(null);
   document.getElementById("planeMultiplier").textContent = formatMultiplier(multiplier);
+  soundEngineUpdate(multiplier);
   planeCashBtn.textContent = `Aussteigen mit ${kirks(Math.floor(flight.stake * multiplier))}`;
   drawPlane(seconds);
   requestAnimationFrame(planeFrame);
@@ -458,6 +514,7 @@ function planeFrame() {
 function endFlight(cashedAt) {
   const { stake, crashAt } = flight;
   flight = null;
+  soundEngineStop();
   planeStartBtn.classList.remove("hidden");
   planeCashBtn.classList.add("hidden");
   document.getElementById("planeMultiplier").textContent = formatMultiplier(cashedAt ?? crashAt);
@@ -470,11 +527,12 @@ function endFlight(cashedAt) {
   if (cashedAt === null) {
     const [x] = drawPlane(Math.log(crashAt) / PLANE_GROWTH);
     planeSky.classList.add("crashed");
+    soundCrash();
     planeShape.getBoundingClientRect(); // Position festschreiben, damit der Sturz animiert wird
     planeShape.classList.add("falling");
     planeShape.style.transform = `translate(${Math.min(280, x + 25)}px, 210px) rotate(80deg)`;
     showResult(planeResult, `Abgestürzt bei ${formatMultiplier(crashAt)}. ${kirks(stake)} weg.`, "lose");
-    reportBigResult("Flieger", -stake);
+    recordGame("Flieger", stake, 0, crashAt === 1 ? ["instantCrashes"] : []);
     return;
   }
   const payout = Math.floor(stake * cashedAt);
@@ -486,7 +544,7 @@ function endFlight(cashedAt) {
     profit ? "win" : ""
   );
   celebrate(payout, stake);
-  reportBigResult("Flieger", profit);
+  recordGame("Flieger", stake, payout, [], cashedAt);
 }
 
 planeStartBtn.addEventListener("click", () => {
@@ -500,6 +558,7 @@ planeStartBtn.addEventListener("click", () => {
   planeStartBtn.classList.add("hidden");
   planeCashBtn.classList.remove("hidden");
   showResult(planeResult, `Einsatz: ${kirks(stake)}`);
+  soundEngineStart();
   planeFrame();
 });
 

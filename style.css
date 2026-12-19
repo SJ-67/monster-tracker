@@ -307,6 +307,8 @@ main {
   gap: 0.7rem;
 }
 
+.achv-group { grid-column: 1 / -1; margin: 0.8rem 0 0; }
+
 .achv-card {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -560,6 +562,7 @@ input[type="text"] {
 /* ---------- Casino ---------- */
 /* Das gedrehte Rad ragt mit seinen Ecken sonst über den Bildschirmrand. */
 #view-casino { overflow: hidden; }
+.group-badge { white-space: nowrap; }
 .coin-badge { cursor: pointer; color: #ffd54f; font-weight: 600; }
 .casino-balance { color: #ffd54f; font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 

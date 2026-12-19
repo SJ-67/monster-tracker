@@ -44,6 +44,7 @@ function switchView(name) {
   document.querySelectorAll(".navbtn").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === name);
   });
+  updateCasinoAudio();
   if (name === "verlauf") renderVerlauf();
   if (name === "stats") renderStats();
   if (name === "erfolge") renderAchievements(selectedStatsPerson || myName());
@@ -66,10 +67,14 @@ auth.signInAnonymously().catch((err) => {
   statusBar.textContent = "Fehler beim Verbinden: " + err.message;
 });
 
+// Die Einträge lösen Funktionen aus casino.js und achievements.js aus, also erst
+// starten, wenn alle Skripte geladen sind.
+const scriptsReady = new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve));
+
 auth.onAuthStateChanged((user) => {
   if (user) {
     statusBar.textContent = navigator.onLine ? "Verbunden ✓" : "Offline – zeige letzten Stand";
-    listenToEntries();
+    scriptsReady.then(listenToEntries);
   }
 });
 
@@ -1508,10 +1513,10 @@ function shakeScreen() {
   setTimeout(() => document.body.classList.remove("shake"), 500);
 }
 
-function showAchvToast(achv) {
+function showAchvToast(achv, more) {
   const toast = document.createElement("div");
   toast.className = "achv-toast";
-  toast.innerHTML = `🏆 ACHIEVEMENT UNLOCKED<br>${achv.icon} ${escapeHtml(achv.title)}`;
+  toast.innerHTML = `🏆 ACHIEVEMENT UNLOCKED<br>${achv.icon} ${escapeHtml(achv.title)}${more ? `<br>und ${more} weitere` : ""}`;
   document.body.appendChild(toast);
   setTimeout(() => toast.remove(), 3200);
 }
@@ -1519,39 +1524,21 @@ function showAchvToast(achv) {
 function renderAchievements(viewPerson) {
   const person = viewPerson || myName();
   const isOwnProfile = person === myName();
-  const heading = document.getElementById("erfolgeHeading");
-  if (heading) heading.textContent = isOwnProfile ? "🏆 Erfolge" : `🏆 Erfolge: ${person}`;
-
   const mine = allEntries.filter((e) => e.person === person);
-  const grid = document.getElementById("achievementsGrid");
-  grid.innerHTML = "";
-
-  if (!isOwnProfile) {
-    // Fremdes Profil: nur Live-Stand zeigen, kein eigenes Unlock-Tracking (das
-    // liegt eh nur lokal auf DEREN Gerät), also auch kein Toast/Konfetti/Sound.
-    for (const a of ACHIEVEMENTS) {
-      const unlocked = a.check(mine, allEntries);
-      const card = document.createElement("div");
-      card.className = "achv-card" + (unlocked ? " unlocked" : "");
-      card.innerHTML = `
-        <div class="achv-icon">${unlocked ? a.icon : "🔒"}</div>
-        <div class="achv-title">${escapeHtml(a.title)}</div>
-        <div class="achv-desc">${escapeHtml(a.desc)}</div>
-      `;
-      grid.appendChild(card);
-    }
-    return;
-  }
+  const casino = casinoInfo(person);
 
   // "seen" = jemals unlocked (dauerhaft, auch wenn z.B. ein Rang-Achievement
   // später nicht mehr live zutrifft, bleibt die Trophäe trotzdem bestehen).
-  const seenKey = "mt_seen_achv_" + myName();
-  const seen = new Set(JSON.parse(localStorage.getItem(seenKey) || "[]"));
+  // Das liegt nur lokal auf dem eigenen Gerät, bei fremden Profilen zählt daher
+  // nur der Live-Stand, ohne Toast/Konfetti/Sound.
+  const seenKey = "mt_seen_achv_" + person;
+  const seen = new Set(isOwnProfile ? JSON.parse(localStorage.getItem(seenKey) || "[]") : []);
   const isFirstRun = seen.size === 0; // keine Konfetti-Lawine beim ersten Laden alter Daten
   const newlyUnlocked = [];
+  const cardsByGroup = {};
 
   for (const a of ACHIEVEMENTS) {
-    const liveTrue = a.check(mine, allEntries);
+    const liveTrue = a.check(mine, allEntries, casino);
     const unlocked = liveTrue || seen.has(a.id);
     if (liveTrue && !seen.has(a.id)) {
       newlyUnlocked.push(a);
@@ -1564,13 +1551,29 @@ function renderAchievements(viewPerson) {
       <div class="achv-title">${escapeHtml(a.title)}</div>
       <div class="achv-desc">${escapeHtml(a.desc)}</div>
     `;
-    grid.appendChild(card);
+    (cardsByGroup[a.group || "Klassiker"] ||= []).push({ card, unlocked });
   }
 
+  const grid = document.getElementById("achievementsGrid");
+  grid.innerHTML = "";
+  let unlockedTotal = 0;
+  for (const group of ACHIEVEMENT_GROUPS) {
+    const cards = cardsByGroup[group] || [];
+    const unlockedCount = cards.filter((x) => x.unlocked).length;
+    unlockedTotal += unlockedCount;
+    const heading = document.createElement("h3");
+    heading.className = "subhead achv-group";
+    heading.innerHTML = `${group} <span class="total-pill">${unlockedCount}/${cards.length}</span>`;
+    grid.append(heading, ...cards.map((x) => x.card));
+  }
+  document.getElementById("erfolgeHeading").textContent =
+    `🏆 Erfolge${isOwnProfile ? "" : ": " + person} (${unlockedTotal}/${ACHIEVEMENTS.length})`;
+
+  if (!isOwnProfile) return;
   localStorage.setItem(seenKey, JSON.stringify([...seen]));
 
   if (newlyUnlocked.length && !isFirstRun) {
-    showAchvToast(newlyUnlocked[newlyUnlocked.length - 1]);
+    showAchvToast(newlyUnlocked[newlyUnlocked.length - 1], newlyUnlocked.length - 1);
     spawnConfetti();
     shakeScreen();
     playAirhorn();
