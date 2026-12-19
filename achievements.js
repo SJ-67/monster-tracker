@@ -185,6 +185,10 @@ const EXTRA_ACHIEVEMENTS = {
     ["kirkplus", "📈", "Im Plus", "Insgesamt 200 Kirks Gewinn im Casino.", (m, a, c) => c.net >= 200],
     ["kirkminus", "🧾", "Steuerlich absetzbar", "Insgesamt 200 Kirks Verlust im Casino.", (m, a, c) => c.net <= -200],
     ["kirkbroke", "🥫", "Blank", "Im Casino alles verzockt, 0 Kirks übrig.", (m, a, c) => c.total >= 1 && c.idle && c.balance === 0],
+    ["bank1", "🏦", "Bausparer", "Zum ersten Mal Kirks angelegt.", (m, a, c) => c.depositsMade >= 1],
+    ["bankearly", "⏳", "Keine Geduld", "Eine Anlage vorzeitig aufgelöst.", (m, a, c) => c.earlyWithdrawals >= 1],
+    ["bank30", "🗿", "Diamantenhände", "Eine 30-Tage-Anlage durchgehalten.", (m, a, c) => c.longDeposits >= 1],
+    ["bankint100", "🧐", "Privatier", "100 Kirks Zinsen kassiert.", (m, a, c) => c.interestEarned >= 100],
     ["kirkrich", "👑", "Oligarch", "Reichste Person der Gruppe.", (m, a, c) => c.richest],
   ],
 };

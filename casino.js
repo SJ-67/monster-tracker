@@ -23,6 +23,8 @@ auth.onAuthStateChanged((user) => {
       casinoStats[data.person] = data;
     }
     renderCoins();
+    renderBank();
+    announceReadyDeposits();
     if (entriesLoaded) renderAchievements(selectedStatsPerson || myName());
   });
   casinoEventsRef.orderBy("timestamp", "desc").limit(50).onSnapshot((snap) => {
@@ -38,16 +40,19 @@ function casinoInfo(person) {
   const own = person === myName();
   // Solange ein Spiel läuft, darf der schon gebuchte Gewinn nichts verraten.
   const hidden = own ? hiddenPayout : 0;
-  const balance = coinBalance(person) - hidden;
+  // Angelegte Kirks gehören weiter zum Vermögen und sind kein Casino-Verlust.
+  const deposited = depositedCoins(person);
+  const wealth = (p) => coinBalance(p) + depositedCoins(p);
+  const balance = wealth(person) - hidden;
   return {
     ...stats,
     games,
     achievements: stats.achievements || [],
     idle: !own || !(flipping || spinning || flight || (bj && !bj.over)),
     total: Object.values(games).reduce((a, b) => a + b, 0),
-    net: (casinoNet?.[person] || 0) - hidden,
+    net: (casinoNet?.[person] || 0) + deposited - hidden,
     balance: casinoNet ? balance : null,
-    richest: !!casinoNet && balance > 0 && persons.length > 1 && persons.every((p) => coinBalance(p) <= balance),
+    richest: !!casinoNet && balance > 0 && persons.length > 1 && persons.every((p) => wealth(p) <= balance),
   };
 }
 
@@ -161,7 +166,7 @@ function renderCoins() {
   if (!ready) return;
 
   const ranking = getGroupPersons()
-    .map((p) => [p, p === myName() ? visibleBalance() : coinBalance(p)])
+    .map((p) => [p, (p === myName() ? visibleBalance() : coinBalance(p)) + depositedCoins(p)])
     .sort((a, b) => b[1] - a[1]);
   document.getElementById("richList").innerHTML = ranking
     .map(([name, coins], i) => rankRow(i, name, "🪙 " + formatCoins(coins)))
@@ -220,6 +225,7 @@ document.querySelectorAll("#casinoTabs .chip").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("#casinoTabs .chip").forEach((b) => b.classList.toggle("selected", b === btn));
     document.querySelectorAll(".casino-game").forEach((g) => g.classList.toggle("hidden", g.id !== "game-" + btn.dataset.game));
+    document.querySelector('label[for="stakeInput"]').textContent = btn.dataset.game === "bank" ? "Betrag" : "Einsatz";
   });
 });
 
@@ -600,8 +606,179 @@ planeCashBtn.addEventListener("click", () => {
   endFlight(multiplier >= flight.crashAt ? null : multiplier);
 });
 
+// ---------- Bank ----------
+const BANK_TERMS = [
+  { days: 1, percent: 3 },
+  { days: 3, percent: 10 },
+  { days: 7, percent: 25 },
+  { days: 30, percent: 120 },
+];
+// Obergrenze, damit große Guthaben nicht allein durch Zinsen davonziehen.
+const BANK_LIMIT = 500;
+// Mindestbetrag, ab dem trotz Abrunden mindestens 1 Kirk Zinsen rauskommt.
+const bankMin = (term) => Math.max(10, Math.ceil(100 / term.percent));
+const bankResult = document.getElementById("bankResult");
+const bankDepositBtn = document.getElementById("bankDepositBtn");
+let bankTerm = BANK_TERMS[2];
+let bankBusy = false;
+let confirmingId = null; // Anlage, deren vorzeitige Auflösung einmal angetippt wurde
+
+function depositsOf(person) {
+  return Object.entries(casinoStats[person]?.deposits || {})
+    .map(([id, d]) => ({ id, ...d }))
+    .sort((a, b) => a.endsAt - b.endsAt);
+}
+
+function depositedCoins(person) {
+  return depositsOf(person).reduce((sum, d) => sum + d.amount, 0);
+}
+
+const depositPayout = (amount, percent) => amount + Math.floor((amount * percent) / 100);
+
+// Uhrzeit vom Webserver, sonst könnte man die Handy-Uhr vorstellen.
+async function serverNow() {
+  const res = await fetch("manifest.json", { cache: "no-store" });
+  return new Date(res.headers.get("date")).getTime();
+}
+
+function remainingTime(ms) {
+  const minutes = Math.ceil(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days) return `noch ${days} T ${hours} Std`;
+  return hours ? `noch ${hours} Std ${minutes % 60} Min` : `noch ${minutes} Min`;
+}
+
+function renderBank() {
+  document.getElementById("bankTerms").innerHTML = BANK_TERMS.map(
+    (t) => `<button type="button" class="bank-term ${t === bankTerm ? "selected" : ""}" data-days="${t.days}" aria-pressed="${t === bankTerm}">
+      <strong>+${t.percent} %</strong>${t.days === 1 ? "1 Tag" : t.days + " Tage"}
+    </button>`
+  ).join("");
+
+  const amount = Number(stakeInput.value);
+  const until = new Date(Date.now() + bankTerm.days * DAY_MS).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" });
+  document.getElementById("bankPreview").textContent =
+    Number.isInteger(amount) && amount >= bankMin(bankTerm)
+      ? `Aus ${kirks(amount)} werden ${formatCoins(depositPayout(amount, bankTerm.percent))} am ${until}`
+      : `Bei dieser Laufzeit mindestens ${bankMin(bankTerm)} Kirks.`;
+
+  const deposits = depositsOf(myName());
+  document.getElementById("bankUsed").textContent = `${formatCoins(depositedCoins(myName()))}/${BANK_LIMIT}`;
+  document.getElementById("bankList").innerHTML =
+    deposits
+      .map((d) => {
+        const ready = d.endsAt <= Date.now();
+        const label = ready ? "Abholen" : d.id === confirmingId ? "Ohne Zinsen?" : "Auflösen";
+        return `<div class="entry-item bank-item ${ready ? "ready" : ""}">
+          <div>
+            <div>${formatCoins(d.amount)} → ${kirks(depositPayout(d.amount, d.percent))}</div>
+            <div class="meta">+${d.percent} % · ${ready ? "fertig" : remainingTime(d.endsAt - Date.now())}</div>
+          </div>
+          <button type="button" class="chip ${ready ? "selected" : ""}" data-deposit="${d.id}">${label}</button>
+        </div>`;
+      })
+      .join("") || `<div class="hint">Noch nichts angelegt.</div>`;
+}
+
+function announceReadyDeposits() {
+  const key = "mt_bank_announced";
+  const announced = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+  const ready = depositsOf(myName()).filter((d) => d.endsAt <= Date.now() && !announced.has(d.id));
+  if (!ready.length) return;
+  localStorage.setItem(key, JSON.stringify([...announced, ...ready.map((d) => d.id)].slice(-30)));
+  showKirkToast("Deine Anlage in der Bank ist fertig!");
+}
+
+async function runBankAction(action) {
+  if (bankBusy) return;
+  bankBusy = true;
+  bankDepositBtn.disabled = true;
+  try {
+    await action();
+  } catch (e) {
+    const limit = e.code === "resource-exhausted"; // Gratis-Tageslimit von Firestore
+    showResult(bankResult, limit ? "Die Datenbank ist für heute voll. Ab 9 Uhr geht's wieder." : "Das hat nicht geklappt. Hast du Internet?", "lose");
+  }
+  bankBusy = false;
+  bankDepositBtn.disabled = false;
+  renderBank();
+}
+
+bankDepositBtn.addEventListener("click", () => {
+  const amount = readStake(bankResult);
+  if (!amount) return;
+  if (amount < bankMin(bankTerm)) return showResult(bankResult, `Bei dieser Laufzeit mindestens ${bankMin(bankTerm)} Kirks.`, "lose");
+  const free = BANK_LIMIT - depositedCoins(myName());
+  if (amount > free) return showResult(bankResult, `Maximal ${BANK_LIMIT} Kirks insgesamt, frei sind noch ${formatCoins(free)}.`, "lose");
+
+  const { days, percent } = bankTerm;
+  runBankAction(async () => {
+    const startedAt = await serverNow();
+    const add = firebase.firestore.FieldValue.increment;
+    const id = Date.now().toString(36) + randomInt(1e6).toString(36);
+    await db.runTransaction(async (t) => {
+      const ref = walletsRef.doc(encodeURIComponent(myName()));
+      const used = Object.values((await t.get(ref)).data()?.deposits || {}).reduce((sum, d) => sum + d.amount, 0);
+      if (used + amount > BANK_LIMIT) throw new Error("limit");
+      t.set(
+        ref,
+        { person: myName(), net: add(-amount), depositsMade: add(1), deposits: { [id]: { amount, percent, days, endsAt: startedAt + days * DAY_MS } } },
+        { merge: true }
+      );
+    });
+    soundChip();
+    showResult(bankResult, `${kirks(amount)} angelegt.`, "win");
+  });
+});
+
+document.getElementById("bankList").addEventListener("click", (ev) => {
+  const id = ev.target.closest("[data-deposit]")?.dataset.deposit;
+  const deposit = depositsOf(myName()).find((d) => d.id === id);
+  if (!deposit || bankBusy) return;
+  if (deposit.endsAt > Date.now() && confirmingId !== id) {
+    confirmingId = id;
+    return renderBank();
+  }
+  confirmingId = null;
+  const wantsInterest = deposit.endsAt <= Date.now();
+  runBankAction(async () => {
+    const now = await serverNow();
+    const early = deposit.endsAt > now;
+    if (early && wantsInterest) return showResult(bankResult, "Die Laufzeit ist noch nicht vorbei.", "lose");
+    const { increment, delete: remove } = firebase.firestore.FieldValue;
+    const payout = early ? deposit.amount : depositPayout(deposit.amount, deposit.percent);
+    const interest = payout - deposit.amount;
+    await db.runTransaction(async (t) => {
+      const ref = walletsRef.doc(encodeURIComponent(myName()));
+      // Schon auf einem anderen Gerät abgeholt -> nicht doppelt auszahlen.
+      if (!(await t.get(ref)).data()?.deposits?.[id]) throw new Error("already paid");
+      const update = { [`deposits.${id}`]: remove(), net: increment(payout) };
+      if (early) update.earlyWithdrawals = increment(1);
+      else update.interestEarned = increment(interest);
+      if (!early && deposit.days === 30) update.longDeposits = increment(1);
+      t.update(ref, update);
+    });
+    showResult(bankResult, early ? `${kirks(payout)} zurück, ohne Zinsen.` : `${kirks(payout)} ausgezahlt, davon ${formatCoins(interest)} Zinsen!`, early ? "" : "win");
+    if (!early) soundWin(false);
+  });
+});
+
+document.getElementById("bankTerms").addEventListener("click", (ev) => {
+  const days = Number(ev.target.closest("[data-days]")?.dataset.days);
+  if (!days) return;
+  bankTerm = BANK_TERMS.find((t) => t.days === days);
+  renderBank();
+});
+stakeInput.addEventListener("input", renderBank);
+document.getElementById("stakeChips").addEventListener("click", renderBank);
+setInterval(() => {
+  if (casinoVisible()) renderBank();
+}, 30000);
+
 buildRoulette();
 renderRouletteBets();
 renderBlackjack();
 drawPlane(0);
+renderBank();
 renderCoins();

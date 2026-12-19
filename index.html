@@ -117,6 +117,7 @@
       <button type="button" class="chip" data-game="blackjack">Blackjack</button>
       <button type="button" class="chip" data-game="flip">Coin Flip</button>
       <button type="button" class="chip" data-game="plane">Flieger</button>
+      <button type="button" class="chip" data-game="bank">Bank</button>
     </div>
     <div class="stake-row" id="stakeChips">
       <label for="stakeInput">Einsatz</label>
@@ -181,6 +182,17 @@
         <button type="button" id="planeCashBtn" class="btn primary plane-cash hidden">Aussteigen</button>
       </div>
       <div id="planeHistory" class="plane-history"></div>
+    </div>
+
+    <div id="game-bank" class="casino-game hidden">
+      <div id="bankTerms" class="bank-terms"></div>
+      <div id="bankPreview" class="bank-preview"></div>
+      <div class="form-actions">
+        <button type="button" id="bankDepositBtn" class="btn primary">Anlegen</button>
+      </div>
+      <div id="bankResult" class="casino-result" aria-live="polite"></div>
+      <h3 class="subhead">Deine Anlagen <span id="bankUsed" class="total-pill">0/500</span></h3>
+      <div id="bankList"></div>
     </div>
 
     <h3 class="subhead">Reichste der Gruppe</h3>

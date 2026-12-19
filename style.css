@@ -696,8 +696,8 @@ input[type="text"] {
   animation: kirk-in 0.35s cubic-bezier(0.17, 0.89, 0.32, 1.3);
 }
 
-#casinoTabs { flex-wrap: wrap; gap: 0.35rem; }
-#casinoTabs .chip { padding: 0.45rem 0.6rem; font-size: 0.75rem; }
+#casinoTabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.25rem; }
+#casinoTabs .chip { padding: 0.55rem 0; font-size: 0.7rem; white-space: nowrap; }
 .casino-win-item { border-color: #ffd54f; background: rgba(255, 213, 79, 0.08); }
 .casino-win-item .meta { color: #ffd54f; }
 
@@ -725,3 +725,26 @@ input[type="text"] {
 .plane-history { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.8rem; justify-content: center; }
 .plane-history span { font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 1rem; background: var(--bg); color: var(--muted); }
 .plane-history .high { color: var(--accent); }
+
+.bank-terms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+.bank-term {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  align-items: center;
+  padding: 0.7rem 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.bank-term strong { color: var(--text); font-size: 1.05rem; }
+.bank-term.selected { border-color: #ffd54f; background: rgba(255, 213, 79, 0.1); }
+.bank-term.selected strong { color: #ffd54f; }
+.bank-preview { margin: 0.9rem 0; text-align: center; font-size: 0.9rem; }
+.bank-item { margin-bottom: 0.5rem; }
+.bank-item.ready { border-color: var(--accent); }
+.bank-item button.chip { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+.bank-item button.chip.selected { background: var(--accent); border-color: var(--accent); color: #0a0f0c; }
