@@ -98,13 +98,15 @@ const CATALOG = {
   preworkout: [
     { brand: "Preworkout", product: null, icon: "💪", color: "#c0392b", caffeineMg: 200 },
   ],
+  // abv = typischer Alkoholgehalt in Vol.-%, Durchschnittswerte für den Alkohol-Tracker.
   beer: [
-    { brand: "Bier", product: "Pils", icon: "🍺", color: "#d7a33c" },
-    { brand: "Bier", product: "Weizen", icon: "🍺", color: "#e8c468" },
-    { brand: "Bier", product: "Helles", icon: "🍺", color: "#e0b84c" },
-    { brand: "Bier", product: "Radler", icon: "🍺", color: "#c7d13a" },
-    { brand: "Pennergranate", product: null, icon: "💣", color: "#8a8f98", defaultVolumeMl: 500 },
-    { brand: "Glühwein", product: null, icon: "🍷", color: "#8e2442", defaultVolumeMl: 200, volumeOptions: [200, 250, 300] },
+    { brand: "Bier", product: "Pils", icon: "🍺", color: "#d7a33c", abv: 4.9 },
+    { brand: "Bier", product: "Weizen", icon: "🍺", color: "#e8c468", abv: 5.4 },
+    { brand: "Bier", product: "Helles", icon: "🍺", color: "#e0b84c", abv: 5 },
+    { brand: "Bier", product: "Radler", icon: "🍺", color: "#c7d13a", abv: 2.5 },
+    { brand: "Pennergranate", product: null, icon: "💣", color: "#8a8f98", defaultVolumeMl: 500, abv: 5 },
+    { brand: "Glühwein", product: null, icon: "🍷", color: "#8e2442", defaultVolumeMl: 200, volumeOptions: [200, 250, 300], abv: 10 },
+    { brand: "Wein", product: null, icon: "🍷", color: "#722f37", defaultVolumeMl: 200, volumeOptions: [100, 200, 250, 500, 750], abv: 12 },
     { brand: "Sonstige", product: null, icon: "🍺", color: "#444", custom: true },
   ],
 };

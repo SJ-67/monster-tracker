@@ -356,7 +356,8 @@ function openAddFlavorSheet(category) {
   } else {
     addFlavorTitle.textContent = "Neue Bier-Sorte";
     newFlavorBrandWrap.classList.add("hidden");
-    newFlavorCaffeineWrap.classList.add("hidden");
+    newFlavorCaffeineWrap.classList.remove("hidden");
+    newFlavorCaffeineLabel.textContent = "Alkohol in Vol.-% (optional, sonst 5)";
     newFlavorVolumeWrap.classList.add("hidden");
   }
 
@@ -402,6 +403,8 @@ document.getElementById("addFlavorSaveBtn").addEventListener("click", () => {
     doc.brand = "Bier";
     doc.icon = "🍺";
     doc.color = "#d7a33c";
+    const abv = parseFloat(newFlavorCaffeine.value);
+    doc.abv = Number.isFinite(abv) ? abv : DEFAULT_ABV;
   }
 
   flavorsRef.add(doc);
@@ -811,9 +814,58 @@ function renderStats() {
   content.appendChild(buildStatsBlock("Koffein gesamt" + yearLabel, ["energy", "coffee", "preworkout"], scoped, { showCaffeine: true, titleFn: koffeinTitle }));
   content.appendChild(buildEnergyPerDayBlock(scoped));
   content.appendChild(buildStatsBlock("Bier" + yearLabel, ["beer"], scoped, { titleFn: bierTitle }));
+  content.appendChild(buildAlcoholBlock(scoped, yearLabel));
   content.appendChild(buildProjectionBlock());
   content.appendChild(buildPersonTopFlavorsBlock(scoped, selectedStatsPerson || myName()));
   content.appendChild(buildGlobalTopFlavorsBlock(scoped));
+}
+
+// Pauschal nachgetragene Dosen heißen nur "Monster" ohne Sorte und würden das
+// Sorten-Ranking verfälschen. In allen anderen Stats zählen sie normal mit.
+function countByFlavor(entries) {
+  const byProduct = {};
+  for (const e of entries) {
+    if (e.product === "Monster") continue;
+    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
+  }
+  return byProduct;
+}
+
+const DEFAULT_ABV = 5;
+
+function alcoholGrams(entry) {
+  if (entry.category !== "beer" || !entry.volumeMl) return 0;
+  // Ältere Einträge und Gruppensorten sind als "Bier <Sorte>" gespeichert.
+  const name = entry.product.toLowerCase().replace(/^bier /, "");
+  if (name.includes("alkoholfrei")) return 0;
+  const match = [...CATALOG.beer, ...allCustomFlavors.filter((f) => f.category === "beer")].find(
+    (i) => !i.custom && (i.product || i.brand).toLowerCase() === name
+  );
+  // 1 ml reiner Alkohol wiegt rund 0,8 g
+  return entry.volumeMl * ((match?.abv ?? DEFAULT_ABV) / 100) * 0.8;
+}
+
+function buildAlcoholBlock(sourceEntries, yearLabel) {
+  const wrap = document.createElement("div");
+  wrap.className = "stats-block";
+  const byPerson = {};
+  let total = 0;
+  for (const e of sourceEntries) {
+    const grams = alcoholGrams(e);
+    if (!grams) continue;
+    byPerson[e.person] = (byPerson[e.person] || 0) + grams;
+    total += grams;
+  }
+  const fmt = (g) => Math.round(g).toLocaleString("de-DE") + " g";
+  const ranking = Object.entries(byPerson).sort((a, b) => b[1] - a[1]);
+  wrap.innerHTML = `
+    <h3 class="subhead">🧪 Reiner Alkohol${yearLabel} <span class="total-pill">${fmt(total)} gesamt</span></h3>
+    <div class="rank-section">
+      <div class="rank-title">Gramm pro Person (Durchschnittswerte)</div>
+      ${ranking.length ? ranking.map(([name, g], i) => rankRow(i, name, fmt(g))).join("") : emptyHint()}
+    </div>
+  `;
+  return wrap;
 }
 
 // Top-Sorten der ausgewählten Person (per Profil-Umschalter oben, Default: man selbst).
@@ -822,10 +874,7 @@ function buildPersonTopFlavorsBlock(sourceEntries, person) {
   wrap.className = "stats-block";
   const theirs = sourceEntries.filter((e) => e.person === person);
 
-  const byProduct = {};
-  for (const e of theirs) {
-    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
-  }
+  const byProduct = countByFlavor(theirs);
   const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const title = person === myName() ? "⭐ Deine Top-Sorten" : `⭐ Top-Sorten: ${escapeHtml(person)}`;
 
@@ -843,10 +892,7 @@ function buildGlobalTopFlavorsBlock(sourceEntries) {
   const wrap = document.createElement("div");
   wrap.className = "stats-block";
 
-  const byProduct = {};
-  for (const e of sourceEntries) {
-    byProduct[e.product] = (byProduct[e.product] || 0) + 1;
-  }
+  const byProduct = countByFlavor(sourceEntries);
   const ranking = Object.entries(byProduct).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
   wrap.innerHTML = `
