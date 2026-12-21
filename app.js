@@ -733,8 +733,12 @@ function findCatalogItem(category, name, barcode) {
   const byBrand = items.find((i) => (!i.product || i.product === "Original") && i.brand.toLowerCase() === bare);
   if (byBrand) return byBrand;
 
-  if (CATALOG.energy.some((g) => g.brand !== "Monster" && lower.includes(g.brand.toLowerCase()))) return null;
-  const hits = items.filter((i) => i.match?.some((m) => lower.includes(m)));
+  // Andere Marken nur mit ihren eigenen Sorten vergleichen ("Black Cat Zero" ist kein Monster Ultra Zero).
+  const otherBrand = CATALOG.energy.find((g) => g.brand !== "Monster" && lower.includes(g.brand.toLowerCase()));
+  const pool = items.filter((i) => (otherBrand ? i.brand === otherBrand.brand : i.brand === "Monster"));
+  const longest = (i) => Math.max(0, ...(i.match || []).filter((m) => lower.includes(m)).map((m) => m.length));
+  const hits = pool.filter((i) => longest(i) > 0).sort((a, b) => longest(b) - longest(a));
+  if (otherBrand) return hits[0] || null;
   // "Monster Ultra Zero Sugar Peachy Keen" enthält auch "ultra zero": die speziellere Sorte gewinnt.
   return hits.find((i) => i.product !== "Ultra Zero") || hits[0] || null;
 }

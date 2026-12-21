@@ -117,6 +117,63 @@ function scheduleBeat(at, count) {
   if (Math.random() < 0.45) note(midi(pick(bar.scale)), offbeat, BEAT * 0.4, { type: "triangle", volume: 0.1, target: music });
 }
 
+// ---------- Echte Aufnahmen fürs Malochen ----------
+// Ketten und Amboss von BigSoundBank (CC0, gemeinfrei). Werden erst geladen,
+// wenn jemand zum ersten Mal das Arbeits-Fenster öffnet.
+const SAMPLE_FILES = {
+  chainA: "0355", chainB: "0357", chainC: "0360", chainD: "0361", chainHeavy: "0359", anvil: "3590",
+};
+// Wann die Ketten jeweils anfangen zu klirren (Sekunden), damit kein Leerlauf am Anfang ist.
+const CHAIN_STARTS = { chainA: 0.15, chainB: 0.05, chainC: 0.28, chainD: 0.15 };
+// Einzelne, saubere Hammerschläge in der Amboss-Aufnahme.
+const ANVIL_HITS = [0.18, 1.24, 2.28, 3.26, 4.32, 5.68, 6.36, 7.1, 7.94, 8.6, 9.88, 10.58, 12.56, 13.52, 14.5, 15.3, 16.06, 17.04, 18.02, 18.88, 19.8];
+const samples = {};
+let samplesLoading = null;
+
+function loadSamples() {
+  if (samplesLoading) return samplesLoading;
+  const { ctx } = getCasinoBus();
+  samplesLoading = Promise.all(
+    Object.entries(SAMPLE_FILES).map(async ([name, id]) => {
+      try {
+        const data = await (await fetch(`assets/sounds/${id}.mp3`)).arrayBuffer();
+        samples[name] = await new Promise((ok, fail) => ctx.decodeAudioData(data, ok, fail));
+      } catch (e) {
+        // Ohne die Datei fehlt eben dieses Geräusch.
+      }
+    })
+  );
+  return samplesLoading;
+}
+
+function playSample(name, at, { offset = 0, duration, volume = 1, rate = 1, fade = 0.15, target } = {}) {
+  const buffer = samples[name];
+  if (!buffer) return;
+  const { ctx, out } = getCasinoBus();
+  const length = Math.min(duration ?? buffer.duration, (buffer.duration - offset) / rate);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, at);
+  gain.gain.setValueAtTime(volume, at + Math.max(0, length - fade));
+  gain.gain.linearRampToValueAtTime(0.0001, at + length);
+  src.connect(gain).connect(target || out);
+  src.start(at, offset, length + 0.02);
+}
+
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+const vary = (spread) => 1 + (Math.random() * 2 - 1) * spread;
+
+function chainClank(at, { duration = 0.9, volume = 0.6, target } = {}) {
+  const name = pickOne(Object.keys(CHAIN_STARTS));
+  playSample(name, at, { offset: CHAIN_STARTS[name], duration, volume: volume * vary(0.15), rate: vary(0.08), fade: 0.3, target });
+}
+
+function anvilHit(at, { volume = 0.7, target } = {}) {
+  playSample("anvil", at, { offset: pickOne(ANVIL_HITS) - 0.01, duration: 0.6, volume: volume * vary(0.1), rate: vary(0.04), fade: 0.25, target });
+}
+
 // ---------- Musik beim Malochen: Galeerentrommel, Amboss und Ketten in a-Moll ----------
 const WORK_BEAT = 60 / 80;
 const WORK_BARS = [
@@ -125,20 +182,6 @@ const WORK_BARS = [
   { root: 41, melody: [60, null, 62, 64] },
   { root: 40, melody: [64, null, 68, null] },
 ];
-
-// Klirrende Kettenglieder: viele kurze, metallische Klicks durcheinander.
-function chainRattle(at, length, { links = 8, volume = 0.22, target } = {}) {
-  for (let i = 0; i < links; i++) {
-    const t = at + (i / links) * length + Math.random() * 0.025;
-    hiss(t, 0.035, { freq: 3000 + Math.random() * 3500, q: 9, volume, target });
-    note(2300 + Math.random() * 2200, t, 0.07, { type: "triangle", volume: volume * 0.18, target });
-  }
-}
-
-function anvil(at, volume, target) {
-  [1180, 1745, 2630, 3490].forEach((f, i) => note(f, at, 0.7 - i * 0.12, { type: "triangle", volume: volume / (i + 1), target }));
-  hiss(at, 0.04, { freq: 5000, q: 2, volume: volume * 2.5, target });
-}
 
 function scheduleWorkBeat(at, count) {
   const { music } = getCasinoBus();
@@ -151,20 +194,16 @@ function scheduleWorkBeat(at, count) {
     hiss(at, 0.08, { type: "lowpass", freq: 300, volume: 0.4, target: music });
   }
   // Hammer auf den Amboss auf 2 und 4.
-  if (beat % 2) anvil(at, beat === 3 ? 0.09 : 0.05, music);
+  if (beat % 2) anvilHit(at, { volume: beat === 3 ? 0.6 : 0.4, target: music });
   // Ketten schleifen hinterher.
-  if (beat === 1) chainRattle(at + WORK_BEAT * 0.5, WORK_BEAT * 0.45, { target: music });
-  if (beat === 3 && Math.random() < 0.5) chainRattle(at + WORK_BEAT * 0.55, WORK_BEAT * 0.3, { links: 5, volume: 0.15, target: music });
+  if (beat === 1) chainClank(at + WORK_BEAT * 0.45, { duration: WORK_BEAT * 1.2, target: music });
+  if (beat === 3 && Math.random() < 0.4) chainClank(at + WORK_BEAT * 0.5, { duration: WORK_BEAT * 0.8, volume: 0.5, target: music });
 
-  if (beat === 0) {
-    note(midi(bar.root), at, WORK_BEAT * 3.9, { type: "sawtooth", volume: 0.07, attack: 0.15, target: music });
-    note(midi(bar.root - 12), at, WORK_BEAT * 3.9, { type: "triangle", volume: 0.3, attack: 0.1, target: music });
-  }
+  if (beat === 0) note(midi(bar.root - 12), at, WORK_BEAT * 3.9, { type: "triangle", volume: 0.3, attack: 0.1, target: music });
   // Schwermütige Melodie nur in jeder zweiten Runde.
   const tone = bar.melody[beat];
   if (tone && Math.floor(count / 16) % 2 === 1) {
-    note(midi(tone), at, WORK_BEAT * 1.7, { type: "sawtooth", volume: 0.05, attack: 0.08, target: music });
-    note(midi(tone - 12), at, WORK_BEAT * 1.7, { type: "triangle", volume: 0.12, attack: 0.05, target: music });
+    note(midi(tone - 12), at, WORK_BEAT * 1.7, { type: "triangle", volume: 0.14, attack: 0.05, target: music });
   }
 }
 
@@ -177,6 +216,7 @@ function updateCasinoAudio() {
   if (open && ctx.state !== "running") ctx.resume().catch(() => {});
   out.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, 0.08);
 
+  if (open && workVisible()) loadSamples();
   const mode = open && musicEnabled() ? musicMode() : null;
   music.gain.setTargetAtTime(mode ? 0.5 : 0, ctx.currentTime, 0.08);
   if (mode === musicPlaying) return;
@@ -298,12 +338,11 @@ function soundRip() {
   casinoSound((t) => hiss(t, 0.28, { freq: 6000, slideTo: 900, volume: 0.6 }));
 }
 
-// Handschellen klicken, Ketten rasseln: ab in den Knast.
+// Schwere Kette rasselt: ab in den Knast.
 function soundChains() {
   casinoSound((t) => {
-    chainRattle(t, 0.6, { links: 14, volume: 0.3 });
-    chainRattle(t + 0.75, 0.4, { links: 8, volume: 0.25 });
-    [0, 0.09].forEach((d) => note(1600, t + 1.3 + d, 0.05, { type: "square", volume: 0.12 }));
+    playSample("chainHeavy", t, { volume: 1, fade: 0.6 });
+    chainClank(t + 0.3, { duration: 1.4, volume: 0.7 });
   });
 }
 
