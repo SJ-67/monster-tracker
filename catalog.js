@@ -69,9 +69,15 @@ const CATALOG = {
       defaultVolumeMl: 500,
       flavors: [
         { product: null, icon: "🐈‍⬛", color: "#444" },
-        { product: "Zero", match: ["zero"], barcodes: ["4044703009942"], icon: "🐈‍⬛", color: "#6b6b6b", imageUrl: "https://images.openfoodfacts.org/images/products/404/470/300/9942/front_de.20.200.jpg" },
-        { product: "Mango Zero", match: ["mango"], barcodes: ["4044703017404"], icon: "🥭", color: "#f4a300", imageUrl: "https://images.openfoodfacts.org/images/products/404/470/301/7404/front_de.5.200.jpg" },
+        { product: "Zero", match: ["zero"], barcodes: ["4044703009942"], icon: "🐈‍⬛", color: "#6b6b6b", imageUrl: "assets/cans/black-cat-zero.png" },
+        { product: "Mango Zero", match: ["mango"], barcodes: ["4044703017404"], icon: "🥭", color: "#f4a300", imageUrl: "assets/cans/black-cat-mango-zero.png" },
       ],
+    },
+    {
+      brand: "Gönrgy",
+      caffeinePer100ml: 32,
+      defaultVolumeMl: 500,
+      flavors: [{ product: null, match: ["gönrgy", "gonrgy", "goenrgy"], icon: "⚡", color: "#444" }],
     },
     {
       brand: "Flying Power",

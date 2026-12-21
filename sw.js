@@ -1,4 +1,4 @@
-const CACHE = "monster-tracker-v11";
+const CACHE = "monster-tracker-v12";
 const ASSETS = ["./", "index.html", "style.css", "app.js", "catalog.js", "achievements.js", "casino-audio.js", "casino.js", "work.js", "manifest.json", "icon.svg"];
 
 self.addEventListener("install", (event) => {
