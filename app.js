@@ -32,14 +32,14 @@ function myName() {
 }
 
 // ---------- Tab-Navigation (die "Fenster") ----------
-const views = ["koffein", "bier", "verlauf", "stats", "erfolge", "casino", "arbeit"];
+const views = ["koffein", "bier", "verlauf", "stats", "erfolge", "casino", "arbeit", "kirklog"];
 document.querySelectorAll(".navbtn").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
 
-// Casino und Arbeit teilen sich unten den Knopf "Kirks", der das zuletzt
-// benutzte der beiden Fenster öffnet.
-const KIRK_VIEWS = ["casino", "arbeit"];
+// Casino, Arbeit und Kirk-Verlauf teilen sich unten den Knopf "Kirks", der das
+// zuletzt benutzte der drei Fenster öffnet.
+const KIRK_VIEWS = ["casino", "arbeit", "kirklog"];
 let lastKirkView = "casino";
 document.querySelectorAll("[data-switch]").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.switch));
@@ -58,6 +58,7 @@ function switchView(name) {
   updateCasinoAudio();
   if (name === "arbeit") renderWork();
   if (name === "verlauf") renderVerlauf();
+  if (name === "kirklog") renderKirkLog();
   if (name === "stats") renderStats();
   if (name === "erfolge") renderAchievements(selectedStatsPerson || myName());
 }
@@ -901,22 +902,42 @@ function renderVerlauf() {
     }))
   );
 
-  items = items.concat(
-    allCasinoEvents
-      .filter((c) => c.timestamp)
-      .map((c) => ({ kind: "casino", data: c, day: c.timestamp.toDate().toDateString(), sortTime: c.timestamp.toDate().getTime() }))
-  );
-
   if (verlaufRange !== "all") {
     const days = parseInt(verlaufRange, 10);
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
     items = items.filter((it) => it.sortTime >= cutoff);
   }
   items.sort((a, b) => b.sortTime - a.sortTime);
+  renderDayGroups(content, items, emptyHint());
+}
 
+// ---------- Kirk-Verlauf (Casino + Arbeit) ----------
+let kirkLogFilter = "all";
+document.querySelectorAll("#kirkLogFilter .chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#kirkLogFilter .chip").forEach((b) => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    kirkLogFilter = btn.dataset.kind;
+    renderKirkLog();
+  });
+});
+
+function renderKirkLog() {
+  const content = document.getElementById("kirkLogContent");
+  if (!content) return;
+  const items = allCasinoEvents
+    .filter((c) => c.timestamp)
+    .filter((c) => kirkLogFilter === "all" || (kirkLogFilter === "work") === (c.kind === "work"))
+    .map((c) => ({ kind: "casino", data: c, day: c.timestamp.toDate().toDateString(), sortTime: c.timestamp.toDate().getTime() }))
+    .sort((a, b) => b.sortTime - a.sortTime);
+  renderDayGroups(content, items, `<div class="hint">Noch nichts gezockt oder gearbeitet.</div>`);
+}
+
+// Liste mit Überschrift pro Tag, für beide Verläufe.
+function renderDayGroups(content, items, emptyHtml) {
   content.innerHTML = "";
   if (!items.length) {
-    content.innerHTML = emptyHint();
+    content.innerHTML = emptyHtml;
     return;
   }
 

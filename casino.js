@@ -38,7 +38,7 @@ auth.onAuthStateChanged((user) => {
   });
   casinoEventsRef.orderBy("timestamp", "desc").limit(50).onSnapshot((snap) => {
     allCasinoEvents = snap.docs.map((d) => d.data());
-    renderVerlauf();
+    renderKirkLog();
   });
 });
 

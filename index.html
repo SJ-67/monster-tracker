@@ -110,6 +110,7 @@
     <div class="kirk-switch">
       <button type="button" class="chip selected" data-switch="casino">🎰 Casino</button>
       <button type="button" class="chip" data-switch="arbeit">⚒️ Arbeit</button>
+      <button type="button" class="chip" data-switch="kirklog">📜 Verlauf</button>
     </div>
     <div class="view-header">
       <h2>🎰 Casino</h2>
@@ -204,11 +205,31 @@
     <p class="hint">10 Kirks pro 0,5 l Energy, 5 pro Alkohol-Eintrag, 15 pro Erfolg. Nur Spielgeld.</p>
   </section>
 
+  <!-- ===== Fenster 8: Kirk-Verlauf ===== -->
+  <section id="view-kirklog" class="view card">
+    <div class="kirk-switch">
+      <button type="button" class="chip" data-switch="casino">🎰 Casino</button>
+      <button type="button" class="chip" data-switch="arbeit">⚒️ Arbeit</button>
+      <button type="button" class="chip selected" data-switch="kirklog">📜 Verlauf</button>
+    </div>
+    <div class="view-header">
+      <h2>📜 Verlauf</h2>
+      <div class="chip-row" id="kirkLogFilter">
+        <button type="button" class="chip selected" data-kind="all">Alles</button>
+        <button type="button" class="chip" data-kind="casino">Casino</button>
+        <button type="button" class="chip" data-kind="work">Arbeit</button>
+      </div>
+    </div>
+    <div id="kirkLogContent"></div>
+    <p class="hint">Die letzten 50 Ereignisse der Gruppe.</p>
+  </section>
+
   <!-- ===== Fenster 7: Arbeit ===== -->
   <section id="view-arbeit" class="view card">
     <div class="kirk-switch">
       <button type="button" class="chip" data-switch="casino">🎰 Casino</button>
       <button type="button" class="chip selected" data-switch="arbeit">⚒️ Arbeit</button>
+      <button type="button" class="chip" data-switch="kirklog">📜 Verlauf</button>
     </div>
     <div class="view-header">
       <h2>⚒️ Malochen</h2>

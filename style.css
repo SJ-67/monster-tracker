@@ -804,5 +804,5 @@ input[type="text"] {
 .oma-answers .btn { text-align: left; font-size: 0.9rem; }
 #omaHangUp { width: 100%; margin-top: 0.5rem; border-color: #ffd54f; color: #ffd54f; }
 
-.kirk-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem; margin-bottom: 0.9rem; padding: 0.25rem; border-radius: 1.4rem; background: var(--bg); }
+.kirk-switch { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.3rem; margin-bottom: 0.9rem; padding: 0.25rem; border-radius: 1.4rem; background: var(--bg); }
 .kirk-switch .chip { padding: 0.55rem; border-color: transparent; border-radius: 1.2rem; }
