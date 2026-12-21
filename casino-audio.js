@@ -177,11 +177,39 @@ function anvilHit(at, { volume = 0.7, target } = {}) {
 // ---------- Musik beim Malochen: Galeerentrommel, Amboss und Ketten in a-Moll ----------
 const WORK_BEAT = 60 / 80;
 const WORK_BARS = [
-  { root: 45, melody: [64, null, 62, 60] },
-  { root: 45, melody: [62, null, 60, 57] },
-  { root: 41, melody: [60, null, 62, 64] },
-  { root: 40, melody: [64, null, 68, null] },
+  { root: 45, chord: [57, 60, 64] }, // a-Moll
+  { root: 45, chord: [57, 60, 64] },
+  { root: 41, chord: [53, 57, 60] }, // F-Dur
+  { root: 40, chord: [52, 56, 59] }, // E-Dur
 ];
+// Leise, langsame Melodie über 8 Takte: [Schlag, Ton, Länge in Schlägen].
+const WORK_MELODY = [
+  [0, 69, 2], [2, 67, 1], [3, 64, 1],
+  [4, 64, 3.5],
+  [8, 65, 2], [10, 64, 1], [11, 62, 1],
+  [12, 64, 2], [14, 68, 2],
+  [16, 69, 2], [18, 71, 1], [19, 72, 1],
+  [20, 71, 2], [22, 69, 2],
+  [24, 65, 2], [26, 67, 1], [27, 65, 1],
+  [28, 64, 3.5],
+];
+
+// Weicher, gehaltener Ton (langsam ein- und ausblenden) für Fläche und Melodie.
+function softNote(freq, at, duration, { volume = 0.05, attack = 0.3, release = 0.5, type = "sine", detune = 0, target } = {}) {
+  const { ctx, out } = getCasinoBus();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  osc.detune.value = detune;
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(volume, at + attack);
+  gain.gain.setValueAtTime(volume, at + Math.max(attack, duration - release));
+  gain.gain.linearRampToValueAtTime(0, at + duration);
+  osc.connect(gain).connect(target || out);
+  osc.start(at);
+  osc.stop(at + duration + 0.05);
+}
 
 function scheduleWorkBeat(at, count) {
   const { music } = getCasinoBus();
@@ -199,11 +227,21 @@ function scheduleWorkBeat(at, count) {
   if (beat === 1) chainClank(at + WORK_BEAT * 0.45, { duration: WORK_BEAT * 1.2, target: music });
   if (beat === 3 && Math.random() < 0.4) chainClank(at + WORK_BEAT * 0.5, { duration: WORK_BEAT * 0.8, volume: 0.5, target: music });
 
-  if (beat === 0) note(midi(bar.root - 12), at, WORK_BEAT * 3.9, { type: "triangle", volume: 0.3, attack: 0.1, target: music });
-  // Schwermütige Melodie nur in jeder zweiten Runde.
-  const tone = bar.melody[beat];
-  if (tone && Math.floor(count / 16) % 2 === 1) {
-    note(midi(tone - 12), at, WORK_BEAT * 1.7, { type: "triangle", volume: 0.14, attack: 0.05, target: music });
+  if (beat === 0) {
+    note(midi(bar.root - 12), at, WORK_BEAT * 3.9, { type: "triangle", volume: 0.3, attack: 0.1, target: music });
+    // Leise Akkord-Fläche, zwei leicht verstimmte Stimmen pro Ton klingen wärmer.
+    for (const n of bar.chord) {
+      softNote(midi(n), at, WORK_BEAT * 4.1, { volume: 0.022, attack: 0.8, release: 0.9, detune: -6, target: music });
+      softNote(midi(n), at, WORK_BEAT * 4.1, { volume: 0.022, attack: 0.8, release: 0.9, detune: 6, target: music });
+    }
+  }
+  // Melodie: erst nach dem ersten Durchgang einsetzen, dann immer leise mitlaufen.
+  if (count < 16) return;
+  const step = count % 32;
+  for (const [b, tone, length] of WORK_MELODY) {
+    if (b !== step) continue;
+    softNote(midi(tone), at, WORK_BEAT * length, { volume: 0.045, attack: 0.06, release: WORK_BEAT * length * 0.6, target: music });
+    softNote(midi(tone + 12), at, WORK_BEAT * length, { volume: 0.008, attack: 0.06, release: WORK_BEAT * length * 0.6, type: "triangle", target: music });
   }
 }
 
