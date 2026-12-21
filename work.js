@@ -462,6 +462,7 @@ function playOma(startedAt) {
     hangUp.classList.add("hidden");
     say(text, "oma");
     soundSiren();
+    setTimeout(soundChains, 1700);
     setTimeout(() => {
       finishJob({
         pay: 0,

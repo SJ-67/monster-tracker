@@ -28,9 +28,19 @@ function casinoVisible() {
   return document.getElementById("view-casino").classList.contains("active") && !document.hidden;
 }
 
-// Geräusche gibt es im Casino und beim Malochen, Musik nur im Casino.
+function workVisible() {
+  return document.getElementById("view-arbeit").classList.contains("active") && !document.hidden;
+}
+
+// Geräusche und Musik gibt es im Casino und beim Malochen, jeweils mit eigener Musik.
 function gamesVisible() {
-  return casinoVisible() || (document.getElementById("view-arbeit").classList.contains("active") && !document.hidden);
+  return casinoVisible() || workVisible();
+}
+
+function musicMode() {
+  if (casinoVisible()) return "casino";
+  if (workVisible()) return "work";
+  return null;
 }
 
 function musicEnabled() {
@@ -107,43 +117,103 @@ function scheduleBeat(at, count) {
   if (Math.random() < 0.45) note(midi(pick(bar.scale)), offbeat, BEAT * 0.4, { type: "triangle", volume: 0.1, target: music });
 }
 
+// ---------- Musik beim Malochen: Galeerentrommel, Amboss und Ketten in a-Moll ----------
+const WORK_BEAT = 60 / 80;
+const WORK_BARS = [
+  { root: 45, melody: [64, null, 62, 60] },
+  { root: 45, melody: [62, null, 60, 57] },
+  { root: 41, melody: [60, null, 62, 64] },
+  { root: 40, melody: [64, null, 68, null] },
+];
+
+// Klirrende Kettenglieder: viele kurze, metallische Klicks durcheinander.
+function chainRattle(at, length, { links = 8, volume = 0.22, target } = {}) {
+  for (let i = 0; i < links; i++) {
+    const t = at + (i / links) * length + Math.random() * 0.025;
+    hiss(t, 0.035, { freq: 3000 + Math.random() * 3500, q: 9, volume, target });
+    note(2300 + Math.random() * 2200, t, 0.07, { type: "triangle", volume: volume * 0.18, target });
+  }
+}
+
+function anvil(at, volume, target) {
+  [1180, 1745, 2630, 3490].forEach((f, i) => note(f, at, 0.7 - i * 0.12, { type: "triangle", volume: volume / (i + 1), target }));
+  hiss(at, 0.04, { freq: 5000, q: 2, volume: volume * 2.5, target });
+}
+
+function scheduleWorkBeat(at, count) {
+  const { music } = getCasinoBus();
+  const bar = WORK_BARS[Math.floor(count / 4) % WORK_BARS.length];
+  const beat = count % 4;
+
+  // Trommel auf 1 und 3, damit alle im Takt rudern.
+  if (beat % 2 === 0) {
+    note(75, at, 0.45, { volume: beat === 0 ? 0.9 : 0.6, slideTo: 42, target: music });
+    hiss(at, 0.08, { type: "lowpass", freq: 300, volume: 0.4, target: music });
+  }
+  // Hammer auf den Amboss auf 2 und 4.
+  if (beat % 2) anvil(at, beat === 3 ? 0.09 : 0.05, music);
+  // Ketten schleifen hinterher.
+  if (beat === 1) chainRattle(at + WORK_BEAT * 0.5, WORK_BEAT * 0.45, { target: music });
+  if (beat === 3 && Math.random() < 0.5) chainRattle(at + WORK_BEAT * 0.55, WORK_BEAT * 0.3, { links: 5, volume: 0.15, target: music });
+
+  if (beat === 0) {
+    note(midi(bar.root), at, WORK_BEAT * 3.9, { type: "sawtooth", volume: 0.07, attack: 0.15, target: music });
+    note(midi(bar.root - 12), at, WORK_BEAT * 3.9, { type: "triangle", volume: 0.3, attack: 0.1, target: music });
+  }
+  // Schwermütige Melodie nur in jeder zweiten Runde.
+  const tone = bar.melody[beat];
+  if (tone && Math.floor(count / 16) % 2 === 1) {
+    note(midi(tone), at, WORK_BEAT * 1.7, { type: "sawtooth", volume: 0.05, attack: 0.08, target: music });
+    note(midi(tone - 12), at, WORK_BEAT * 1.7, { type: "triangle", volume: 0.12, attack: 0.05, target: music });
+  }
+}
+
+let musicPlaying = null; // "casino", "work" oder null
+
 function updateCasinoAudio() {
   const open = gamesVisible() && soundEnabled();
   if (!open && !casinoBus) return;
   const { ctx, out, music } = getCasinoBus();
   if (open && ctx.state !== "running") ctx.resume().catch(() => {});
   out.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, 0.08);
-  music.gain.setTargetAtTime(casinoVisible() && musicEnabled() ? 0.5 : 0, ctx.currentTime, 0.08);
 
-  const play = open && casinoVisible() && musicEnabled();
-  if (play && !musicTimer) {
-    beatCount = 0;
-    nextBeatAt = 0;
-    musicTimer = setInterval(() => {
-      if (ctx.state !== "running") return;
-      if (nextBeatAt < ctx.currentTime) nextBeatAt = ctx.currentTime + 0.05;
-      while (nextBeatAt < ctx.currentTime + 0.4) {
-        scheduleBeat(nextBeatAt, beatCount++);
-        nextBeatAt += BEAT;
-      }
-    }, 100);
-  } else if (!play && musicTimer) {
-    clearInterval(musicTimer);
-    musicTimer = null;
-  }
+  const mode = open && musicEnabled() ? musicMode() : null;
+  music.gain.setTargetAtTime(mode ? 0.5 : 0, ctx.currentTime, 0.08);
+  if (mode === musicPlaying) return;
+
+  clearInterval(musicTimer);
+  musicTimer = null;
+  musicPlaying = mode;
+  if (!mode) return;
+  const beatLength = mode === "work" ? WORK_BEAT : BEAT;
+  const schedule = mode === "work" ? scheduleWorkBeat : scheduleBeat;
+  beatCount = 0;
+  nextBeatAt = 0;
+  musicTimer = setInterval(() => {
+    if (ctx.state !== "running") return;
+    if (nextBeatAt < ctx.currentTime) nextBeatAt = ctx.currentTime + 0.05;
+    while (nextBeatAt < ctx.currentTime + 0.4) {
+      schedule(nextBeatAt, beatCount++);
+      nextBeatAt += beatLength;
+    }
+  }, 100);
 }
 
-const musicToggleBtn = document.getElementById("musicToggle");
+const musicToggleBtns = document.querySelectorAll("#musicToggle, #workMusicToggle");
 function syncMusicToggle() {
-  musicToggleBtn.textContent = musicEnabled() ? "🎵 An" : "🎵 Aus";
-  musicToggleBtn.setAttribute("aria-pressed", musicEnabled());
+  musicToggleBtns.forEach((btn) => {
+    btn.textContent = musicEnabled() ? "🎵 An" : "🎵 Aus";
+    btn.setAttribute("aria-pressed", musicEnabled());
+  });
 }
 syncMusicToggle();
-musicToggleBtn.addEventListener("click", () => {
-  localStorage.setItem("mt_casino_music", musicEnabled() ? "0" : "1");
-  syncMusicToggle();
-  updateCasinoAudio();
-});
+musicToggleBtns.forEach((btn) =>
+  btn.addEventListener("click", () => {
+    localStorage.setItem("mt_casino_music", musicEnabled() ? "0" : "1");
+    syncMusicToggle();
+    updateCasinoAudio();
+  })
+);
 soundToggleBtn.addEventListener("click", updateCasinoAudio);
 document.addEventListener("visibilitychange", updateCasinoAudio);
 
@@ -226,6 +296,15 @@ function soundCan() {
 
 function soundRip() {
   casinoSound((t) => hiss(t, 0.28, { freq: 6000, slideTo: 900, volume: 0.6 }));
+}
+
+// Handschellen klicken, Ketten rasseln: ab in den Knast.
+function soundChains() {
+  casinoSound((t) => {
+    chainRattle(t, 0.6, { links: 14, volume: 0.3 });
+    chainRattle(t + 0.75, 0.4, { links: 8, volume: 0.25 });
+    [0, 0.09].forEach((d) => note(1600, t + 1.3 + d, 0.05, { type: "square", volume: 0.12 }));
+  });
 }
 
 function soundSiren() {
